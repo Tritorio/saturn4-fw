@@ -372,7 +372,7 @@ static void run_cmd(const char *id, char *c)
         sgtl_cmd(c + 3, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "mixz ", 5) == 0) {
         sgjog_mixz_cmd(c + 5, cmd_res, sizeof cmd_res);
-    } else if (strncmp(c, "zjog ", 5) == 0 || strncmp(c, "zhome", 5) == 0 || strncmp(c, "zstop", 5) == 0 || strncmp(c, "zlim ", 5) == 0) {
+    } else if (strncmp(c, "zjog ", 5) == 0 || strncmp(c, "zhome", 5) == 0 || strncmp(c, "zstop", 5) == 0 || strncmp(c, "zlim ", 5) == 0 || strncmp(c, "zlevel", 6) == 0) {
         sgjog_cmd(c, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "light ", 6) == 0) {
         sglight_cmd(c + 6, cmd_res, sizeof cmd_res);

@@ -32,3 +32,11 @@ TEST STATUS (2026-11-21, Saturn 4 Ultra 16K, V1.5.9, files installed live over t
   counted normally). The owner reported the functions he tried as working.
   NOT yet seen: a load cell stop on a real overload, Stop in the middle of a move, a Home started from the dashboard, custom mixing
   heights (no MIXZ file was written), Stock Mode during a real print and across a power cycle.
+
+RESIN LEVEL ON DEMAND ("zlevel", added after the first test round; RE 2026-11-21)
+  The app's probe-done handler (0x78ff8 in function 0x78e80): pos = the probe result float at 0x2fdab8 + 0x38 (accessor 0x7e6c4), log "pos:%f";
+  pos > live + 0x1c4 (resindetect_max_line, 25.5) = "the resin pos is abnormal high"; pos < live + 0x1c8 (resindetect_min_line, 4) = "abnormal low";
+  else volume = pos x live + 0x208 (sg_resin_probe_width, 143) x live + 0x20c (sg_resin_probe_height, 244) / 1000 (ml), compared with the
+  file's volume plus live + 0x210 (sg_resin_probe_volume_reserved, 100) -> "force print volume over". Values in brackets: this printer's file.
+  The mod runs its own two-pass probe (sgjog.c header) with the same start / end / speed / trigger settings and the same volume formula.
+  NOT TESTED ON A PRINTER YET: installed, waiting for a power cycle.

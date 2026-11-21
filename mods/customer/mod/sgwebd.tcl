@@ -443,7 +443,7 @@ proc handle {c method path query host body origin} {
             } elseif {[regexp {^mix ([0-9]{1,4})$} $cmd]} {
             } elseif {[regexp {^zjog [UD] ([1-9][0-9]{1,5})$} $cmd -> zu]} {
                 if {$zu > 100000} { return [err $c 400 "bad command"] }
-            } elseif {$cmd eq "zhome" || $cmd eq "zstop" || $cmd eq "mixz default"} {
+            } elseif {$cmd eq "zhome" || $cmd eq "zstop" || $cmd eq "zlevel" || $cmd eq "mixz default"} {
             } elseif {[regexp {^zlim ([1-9][0-9]{2,4})$} $cmd -> zl]} {
                 if {$zl > 10000} { return [err $c 400 "bad command"] }
             } elseif {[regexp {^mixz ([1-9][0-9]{0,2})(\.[0-9])? ([1-9][0-9]{0,2})(\.[0-9])?$} $cmd]} {

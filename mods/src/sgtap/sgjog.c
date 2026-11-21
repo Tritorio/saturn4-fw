@@ -10,7 +10,8 @@
  *   "zhome"        Home: what the app's own "motor home" handler does for "Z" (0x19ca8: axis_stop(0), axis_home(0)); the app's axis thread
  *                  runs the sequence (up to the top switch, back off, slow approach). Done = the axis' homing flag +0x4b is 0 again;
  *                  succeeded = homing_state +0x49 == 3 (the app then sets +0x4a). Allowed when Z is not homed (that is what it is for).
- *   "zstop"        axis_stop(0) of a move of ours.
+ *   "zstop"        axis_stop(0) of a move of ours (also ends a resin level measurement).
+ *   "zlevel"       measure the resin level (below).
  *   "zlim G"       the protection limit in grams (100 .. 10000, file ZJOG, default 2000).
  * LOAD CELL PROTECTION, both directions and the homing (the app's guard only checks moves DOWN, docs/foreign_matter_guard.txt): before a
  * move the mean of the last 0.6 s is the starting load v0; with the live zero r (tare / auto-tare; none = v0) the allowed band is
@@ -20,6 +21,16 @@
  * A Home stopped that way leaves Z not homed: Home again.
  * A jog ends on the app's "axis 0 is idle" line or by time (that line can be ~20 s late: the mixing and the wait test, which count those
  * lines, are refused for JG_SETTLE_US after a manual move). Not while printing, mixing or a wait test. live.json "jog".
+ *
+ * RESIN LEVEL ("zlevel", card "Build plate" button "Measure resin level"): the print start's resin probe, run on demand while idle, with
+ * the machine's own probe settings (live machine struct: I204 A start position +0x1f4, B end +0x1f8, D speed +0x200, E trigger +0x204,
+ * vat width +0x208, depth +0x20c, reserved volume +0x210; resin max / min line +0x1c4 / +0x1c8). Sequence (20 Hz thread): the tilt must be
+ * at 0; plate to the probe start position (5 mm/s) -> 6 s still, zero = mean of the last 3 s (plate in air) -> COARSE pass down at the
+ * probe speed until (raw - zero) / 100 > trigger (the app's own units and rule) -> axis_stop, 3 mm back up, 3 s still, new zero ->
+ * FINE pass down at 0.25 mm/s (0.05 mm per reading) to at most 1.5 mm below the coarse height -> the plate height at the trigger is the
+ * resin level; volume = level x width x depth / 1000 ml, the app's own formula (0x79154). Then the plate goes back up to the probe start
+ * position. No trigger down to the end position = no resin found. The load cell watch above and the app's guard stay active; "zstop"
+ * ends it at once. Result in live.json jog.lv (RAM only).
  *
  * MIXING HEIGHTS: "mixz LO HI" (mm, 0.1 steps; LO 1 .. 150, HI >= LO + 2 and within the travel) / "mixz default"; file MIXZ. The mixing
  * itself is sgheat.c (first descent to Z low slow with the guard active, as before).
@@ -50,6 +61,22 @@
 #define MZ_LO_MAX   150.0
 #define MZ_SPAN_MIN 2.0
 #define SM_FILE     "STOCKMODE"
+#define LV_CAL_US   6000000ull /* still time before the coarse pass; the zero is the mean of the last LV_ZERO_US */
+#define LV_ZERO_US  3000000u
+#define LV_BACK_MM  3.0        /* back off after the coarse touch */
+#define LV_REST_US  3000000ull /* still time after the back off; zero = mean of the last 2 s */
+#define LV_FINE_SPD 0.25f      /* mm/s */
+#define LV_FINE_BELOW 1.5      /* mm below the coarse height where the fine pass gives up */
+#define LV_SKIP_US  500000ull  /* readings this soon after a move start are not tested (start jerk) */
+#define LV_DET_A    (H_MACH + 0x1f4u)   /* float, probe start position, mm */
+#define LV_DET_B    (H_MACH + 0x1f8u)   /* float, probe end position, mm */
+#define LV_DET_SPD  (H_MACH + 0x200u)   /* float, probe speed, mm/s */
+#define LV_DET_THS  (H_MACH + 0x204u)   /* int, trigger, app units (raw / 100) */
+#define LV_VAT_W    (H_MACH + 0x208u)   /* float, mm */
+#define LV_VAT_H    (H_MACH + 0x20cu)   /* float, mm */
+#define LV_RESERVED (H_MACH + 0x210u)   /* float, ml */
+#define LV_MAXLINE  (H_MACH + 0x1c4u)   /* float, mm */
+#define LV_MINLINE  (H_MACH + 0x1c8u)   /* float, mm */
 #define LT_PWM      0x883a8u   /* int pwm(int channel, int percent) */
 #define LT_NOTE     0x7fb10u   /* void light_status(int on) */
 
@@ -66,9 +93,22 @@ static const struct { uint32_t a, w; } lt_sig[] = {
     {0x883b4, 0xe340302e}, {0x883b8, 0xe7930180},
 };
 
+static const struct { uint32_t a, w; } lv_sig[] = {      /* the app's own level check + volume formula: the offsets above */
+    {0x79048, 0xedd77a71}, {0x79058, 0xedd77a72}, {0x79154, 0xed977a82}, {0x7916c, 0xedd76a83}, {0x7917c, 0xee677a08},
+    {0x79188, 0xed976a84}, {0x7918c, 0xee677aa6}, {0x79190, 0xee875aa4},
+};
+static int lv_ok;
+enum { LV_OFF = 0, LV_TOSTART, LV_CAL, LV_COARSE, LV_CSTOP, LV_BACK, LV_REST, LV_FINE, LV_FSTOP, LV_UP };
+static struct {                        /* the running measurement (wait thread, under jg_lock) */
+    int ph, coarse_only;
+    uint64_t t_ph, arrive;             /* us: phase start, the move of this phase is over */
+    double zero, zc, level;
+} lv;
+static struct { int have, coarse; long t; double pos, ml; char msg[72]; } lvr;   /* the last result, under jg_lock */
+
 static pthread_mutex_t jg_lock = PTHREAD_MUTEX_INITIALIZER;
 static int jg_init, jg_ok, lt_ok;
-static volatile int jg_st;             /* 0 idle, 1 a jog is moving, 2 homing; changed under jg_lock */
+static volatile int jg_st;             /* 0 idle, 1 a jog is moving, 2 homing, 3 measuring the resin level; changed under jg_lock */
 static struct {
     double lo, hi;                     /* raw: the allowed band of the load cell */
     int trip;                          /* 1 = the watch stopped the move (trip_g says with what), 2 = it lost the readings */
@@ -124,6 +164,134 @@ static double jg_excess(double v)      /* raw counts outside the band, 0 = insid
     return v > jg.hi ? v - jg.hi : v < jg.lo ? jg.lo - v : 0;
 }
 
+static void jg_end(void)               /* jg_lock held */
+{
+    jg_st = 0;
+    z_st = 0;
+    lv.ph = LV_OFF;
+    jg_end_us = now_us();
+}
+
+static double lv_pos(void)
+{
+    double d = 0;
+    uint32_t p = z_axis(&d);
+    return p ? HI(p + 0x50) * d : -1;
+}
+
+/* a move of the measurement: new protection band, phase ph; 0 = not possible (then the measurement has ended) */
+static int lv_go(double tgt, float spd, int ph)
+{
+    double pos = lv_pos(), dist = tgt > pos ? tgt - pos : pos - tgt;
+    uint64_t now = now_us();
+    if (pos < 0 || !jg_arm()) {
+        snprintf(lvr.msg, sizeof lvr.msg, "stopped: %s", pos < 0 ? "Z axis not found" : "no load cell readings");
+        snprintf(jg_msg, sizeof jg_msg, "resin level: %s", lvr.msg);
+        jg_end();
+        return 0;
+    }
+    jg.t0 = now;
+    jg.trig0 = lg_z_trig;
+    lv.ph = ph;
+    lv.t_ph = now;
+    lv.arrive = now + (uint64_t)((dist / spd + 1.0) * 1e6);
+    ((void (*)(int, int, float, float))(uintptr_t)Z_MOVE)(0, 0, (float)tgt, spd);
+    return 1;
+}
+
+static void lv_finish(void)            /* the plate is back up: the result */
+{
+    double w = HF(LV_VAT_W), h = HF(LV_VAT_H);
+    if (lv.level > -100) {
+        lvr.have = 1;
+        lvr.coarse = lv.coarse_only;
+        lvr.t = (long)time(NULL);
+        lvr.pos = lv.level;
+        lvr.ml = lv.level * w * h / 1000.0;
+        snprintf(lvr.msg, sizeof lvr.msg, "%.2f mm = %.0f ml%s", lvr.pos, lvr.ml, lvr.coarse ? " (coarse pass only)" : "");
+    } else {
+        snprintf(lvr.msg, sizeof lvr.msg, "no resin found down to %.1f mm", (double)HF(LV_DET_B));
+    }
+    snprintf(jg_msg, sizeof jg_msg, "resin level: %s", lvr.msg);
+    jg_end();
+}
+
+/* 20 Hz, jg_lock held, no trip: n / a = the newest reading (jg_last2) */
+static void lv_step(int n, double a)
+{
+    uint64_t now = now_us();
+    double m, sd, start = HF(LV_DET_A), end = HF(LV_DET_B);
+    int hit = n && now > lv.t_ph + LV_SKIP_US && (a - lv.zero) / 100.0 > (double)HI(LV_DET_THS);
+    switch (lv.ph) {
+    case LV_TOSTART:
+        if (now > lv.arrive) {
+            lv.ph = LV_CAL;
+            lv.t_ph = now;
+        }
+        break;
+    case LV_CAL:
+        if (now > lv.t_ph + LV_CAL_US) {
+            if (recent(LV_ZERO_US, &m, &sd) < 5) {
+                snprintf(lvr.msg, sizeof lvr.msg, "stopped: no load cell readings");
+                snprintf(jg_msg, sizeof jg_msg, "resin level: %s", lvr.msg);
+                jg_end();
+                break;
+            }
+            lv.zero = m;
+            lv_go(end, HF(LV_DET_SPD), LV_COARSE);
+        }
+        break;
+    case LV_COARSE:
+    case LV_FINE:
+        if (hit) {
+            ((void (*)(int))(uintptr_t)Z_STOP)(0);
+            lv.ph = lv.ph == LV_COARSE ? LV_CSTOP : LV_FSTOP;
+            lv.t_ph = now;
+        } else if (now > lv.arrive) {
+            if (lv.ph == LV_COARSE) {                    /* the end position without a touch: no resin */
+                lv.level = -1000;
+            } else {                                     /* the fine pass missed it: the coarse height stands */
+                lv.level = lv.zc;
+                lv.coarse_only = 1;
+            }
+            lv_go(start, JG_FAST, LV_UP);
+        }
+        break;
+    case LV_CSTOP:
+    case LV_FSTOP:
+        if (now > lv.t_ph + 400000u) {                   /* axis_stop has re-read the position */
+            if (lv.ph == LV_CSTOP) {
+                lv.zc = lv_pos();
+                lv_go(lv.zc + LV_BACK_MM, JG_SLOW, LV_BACK);
+            } else {
+                lv.level = lv_pos();
+                lv_go(start, JG_FAST, LV_UP);
+            }
+        }
+        break;
+    case LV_BACK:
+        if (now > lv.arrive) {
+            lv.ph = LV_REST;
+            lv.t_ph = now;
+        }
+        break;
+    case LV_REST:
+        if (now > lv.t_ph + LV_REST_US) {
+            double tgt = lv.zc - LV_FINE_BELOW;
+            if (recent(2000000u, &m, &sd) >= 4)
+                lv.zero = m;                             /* the wet plate is the new zero */
+            lv_go(tgt > end ? tgt : end, LV_FINE_SPD, LV_FINE);
+        }
+        break;
+    case LV_UP:
+        if (now > lv.arrive)
+            lv_finish();
+        break;
+    default:
+        jg_end();
+    }
+}
+
 /* 20 Hz (wait thread): the load cell watch of a move of ours */
 static void sgjog_poll(void)
 {
@@ -144,15 +312,10 @@ static void sgjog_poll(void)
         }
         if (jg.trip)
             ((void (*)(int))(uintptr_t)Z_STOP)(0);
+        else if (jg_st == 3)
+            lv_step(n, a);
     }
     pthread_mutex_unlock(&jg_lock);
-}
-
-static void jg_end(void)               /* jg_lock held */
-{
-    jg_st = 0;
-    z_st = 0;
-    jg_end_us = now_us();
 }
 
 /* NULL = a manual move may start; else why not */
@@ -215,6 +378,10 @@ static void sgjog_tick(int reload)
             for (unsigned i = 0; i < sizeof lt_sig / sizeof lt_sig[0]; i++)
                 if (HW(lt_sig[i].a) != lt_sig[i].w)
                     lt_ok = 0;
+            lv_ok = jg_ok;
+            for (unsigned i = 0; i < sizeof lv_sig / sizeof lv_sig[0]; i++)
+                if (HW(lv_sig[i].a) != lv_sig[i].w)
+                    lv_ok = 0;
         }
     }
     if (reload)
@@ -246,6 +413,8 @@ static void sgjog_tick(int reload)
             snprintf(jg_msg, sizeof jg_msg, "plate at %.2f mm", pos);
             jg_end();
         }
+    } else if (jg_st != 2) {
+        ;                                  /* 3: the resin level measurement runs in the wait thread (lv_step) */
     } else if (!p) {
         ((void (*)(int))(uintptr_t)Z_STOP)(0);
         snprintf(jg_msg, sizeof jg_msg, "stopped: Z axis not found");
@@ -287,7 +456,7 @@ static void sgjog_cmd(const char *c, char *res, size_t len)
         pthread_mutex_lock(&jg_lock);
         if (jg_st) {
             ((void (*)(int))(uintptr_t)Z_STOP)(0);
-            snprintf(jg_msg, sizeof jg_msg, "stopped%s", jg_st == 2 ? " (Z not homed: Home again)" : "");
+            snprintf(jg_msg, sizeof jg_msg, "stopped%s", jg_st == 2 ? " (Z not homed: Home again)" : jg_st == 3 ? " (resin level not measured)" : "");
             jg_end();
         }
         pthread_mutex_unlock(&jg_lock);
@@ -322,6 +491,49 @@ static void sgjog_cmd(const char *c, char *res, size_t len)
             snprintf(jg_msg, sizeof jg_msg, "homing");
             ((void (*)(int))(uintptr_t)Z_STOP)(0);            /* as the app's own "motor home" does */
             ((void (*)(int))(uintptr_t)JG_HOME)(0);
+        }
+        pthread_mutex_unlock(&jg_lock);
+        return;
+    }
+    if (strncmp(c, "zlevel", 6) == 0) {
+        double start = HF(LV_DET_A), end = HF(LV_DET_B), spd = HF(LV_DET_SPD), xd = 0, xpos = 0;
+        uint32_t xp;
+        if (!lv_ok) {
+            snprintf(res, len, "error: resin level not available (unknown app version)");
+            return;
+        }
+        if ((why = z_why_not(1, &pos)) || !(p = z_axis(&d))) {
+            snprintf(res, len, "error: %s", why ? why : "Z axis not found");
+            return;
+        }
+        if (!(start > 10 && start < HI(p + 0x3c) * d && end >= 0 && end < start - 5 && spd >= 0.2 && spd <= 5 && HI(LV_DET_THS) >= 10 &&
+              HI(LV_DET_THS) <= 2000)) {
+            snprintf(res, len, "error: the machine's probe settings look wrong");
+            return;
+        }
+        if ((xp = xm_axis(&xd)))
+            xpos = HI(xp + 0x50) * xd;
+        if (!xp || HB(xp + 0x49) != 3 || !HB(xp + 0x4a) || xpos > 1 || xpos < -1) {
+            snprintf(res, len, "error: the vat is tilted or the tilt is not homed");
+            return;
+        }
+        pthread_mutex_lock(&jg_lock);
+        memset(&lv, 0, sizeof lv);
+        lv.level = -1000;
+        z_st = 8;
+        jg_st = 3;
+        jg.trip = 0;
+        snprintf(jg_msg, sizeof jg_msg, "measuring the resin level");
+        if (pos > start + 0.05 || pos < start - 0.05) {
+            lv_go(start, JG_FAST, LV_TOSTART);
+        } else if (!jg_arm()) {
+            snprintf(res, len, "error: no live load cell readings (no protection): not moved");
+            jg_end();
+        } else {
+            jg.t0 = now_us();
+            jg.trig0 = lg_z_trig;
+            lv.ph = LV_CAL;
+            lv.t_ph = now_us();
         }
         pthread_mutex_unlock(&jg_lock);
         return;
@@ -460,9 +672,12 @@ static int sgjog_json(char *buf, size_t len)
         snprintf(g, sizeof g, "%.0f", (a - r) / w_k);
     js(m, sizeof m, jg_msg);
     n = snprintf(buf, len, ",\"jog\":{\"ok\":%d,\"st\":%d,\"pos\":%.2f,\"max\":%.1f,\"homed\":%d,\"armed\":%d,\"lim\":%d,\"g\":%s,\"why\":\"%s\",\"msg\":\"%s\","
-                 "\"mixset\":%d},\"light\":%s%d%s,\"stock\":{\"on\":%d}",
+                 "\"mixset\":%d,\"lv\":{\"ok\":%d,\"ph\":%d,\"have\":%d,\"coarse\":%d,\"t\":%ld,\"pos\":%.2f,\"ml\":%.0f,\"min\":%.1f,\"max\":%.1f,"
+                 "\"res\":%.0f}},\"light\":%s%d%s,\"stock\":{\"on\":%d}",
                  jg_ok && h_ok && w_ok, (int)jg_st, pos, max, homed, in_chitu && h_ok ? HW(Z_ARMED) != 0 : 0, jg_lim, g,
                  jg_st ? "" : why ? why : "", m, mz_set,
+                 lv_ok, lv.ph, lvr.have, lvr.coarse, lvr.t, lvr.pos, lvr.ml, lv_ok ? (double)HF(LV_MINLINE) : 0.0, lv_ok ? (double)HF(LV_MAXLINE) : 0.0,
+                 lv_ok ? (double)HF(LV_RESERVED) : 0.0,
                  lt_ok && h_ok ? "{\"on\":" : "", lt_ok && h_ok ? (int)HB(H_UI + 0x13) : 0, lt_ok && h_ok ? "}" : "",
                  (int)sg_stock);
     return n;
