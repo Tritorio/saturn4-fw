@@ -40,3 +40,10 @@ RESIN LEVEL ON DEMAND ("zlevel", added after the first test round; RE 2026-11-21
   file's volume plus live + 0x210 (sg_resin_probe_volume_reserved, 100) -> "force print volume over". Values in brackets: this printer's file.
   The mod runs its own two-pass probe (sgjog.c header) with the same start / end / speed / trigger settings and the same volume formula.
   NOT TESTED ON A PRINTER YET: installed, waiting for a power cycle.
+
+FINISHED PRINT NOT DISMISSED (2026-11-22)
+  After the first real print the jog stayed locked ("a print job is running") until the finished screen was tapped: the app's state word
+  stays 10 until then. Now jg_unack (state 10, the logger session of this printing period has ended) lets Home and jog through; the mixing,
+  the wait test and the resin level still wait. Camera card on an iPhone: "Can't find variable: MediaSource" -> the page uses
+  ManagedMediaSource where MediaSource is missing (iOS 17.1+). Both installed, NOT yet confirmed on the printer / phone.
+  That first print (3031 layers) ran with Stock Mode on and finished.

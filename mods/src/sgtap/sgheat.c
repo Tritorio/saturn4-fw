@@ -96,6 +96,8 @@ static int z_quiet;            /* set by the settings restore: changing the opti
 static int z_st;               /* 0 idle, 4 a mixing stroke is moving, 5 the plate rises to 50 mm at the end or after a stop, 6 / 7 a manual jog / Home (sgjog.c) */
 static volatile int wt_busy;      /* 1 = a Wait Times Testing run owns the plate and the tilt (sgwtest.c) */
 static volatile int sg_stock;     /* 1 = Stock Mode (sgjog.c): a print runs as on the stock firmware, every print-changing function of the mod stands by */
+static int jg_unack;              /* 1 = the print is over (its logger session ended) but the app still shows "printing" until the finished screen is dismissed (sgjog.c) */
+static int z_unack_ok;            /* set by sgjog.c around z_why_not: a jog is allowed in that state (the mixing and the wait test are not) */
 static uint64_t jg_end_us;        /* us: when the last manual plate move (sgjog.c) ended; its late "axis 0 is idle" line must not count for a mixing stroke */
 #define JG_SETTLE_US 25000000ull  /* the app log is block-buffered: a line can be up to ~20 s late */
 /* mixing heights: Z low / Z high set on the page (file MIXZ, command "mixz LO HI" in sgjog.c); not set = the old fixed ones */
@@ -148,8 +150,8 @@ static const char *z_why_not(int down, double *pos_mm)
     uint32_t p;
     if (!h_ok || !in_chitu)
         return "plate control not available";
-    if (HW(H_PSTATE) == 10 || s_active)
-        return "a print job is running";
+    if ((HW(H_PSTATE) == 10 && !(z_unack_ok && jg_unack)) || s_active)
+        return jg_unack ? "the finished print is not acknowledged on the printer yet" : "a print job is running";
     if (!(p = z_axis(&d)))
         return "Z axis not found";
     if (HB(p + 0x49) != 3 || !HB(p + 0x4a))

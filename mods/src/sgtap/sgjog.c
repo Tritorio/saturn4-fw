@@ -19,6 +19,8 @@
  * pressed or loaded can be backed off without a false stop). 20 times a second the newest readings (5 Hz) are tested: two in a row outside
  * the band, or one outside by more than twice the limit, or no reading for 1.5 s = axis_stop at once. No readings = no move at all.
  * A Home stopped that way leaves Z not homed: Home again.
+ * FINISHED PRINT: the app keeps its "printing" state (10) until the finished screen is dismissed on the touch screen. When the logger
+ * session of that print has ended (jg_unack), Home and jog are allowed anyway; the mixing, the wait test and the resin level are not.
  * A jog ends on the app's "axis 0 is idle" line or by time (that line can be ~20 s late: the mixing and the wait test, which count those
  * lines, are refused for JG_SETTLE_US after a manual move). Not while printing, mixing or a wait test. live.json "jog".
  *
@@ -325,7 +327,7 @@ static const char *jg_why(void)
     uint32_t p;
     if (!jg_ok || !h_ok || !w_ok || !in_chitu)
         return "plate control not available";
-    if (HW(H_PSTATE) == 10 || s_active)
+    if ((HW(H_PSTATE) == 10 && !jg_unack) || s_active)
         return "a print job is running";
     if (wt_busy)
         return "a wait test is running";
@@ -386,6 +388,16 @@ static void sgjog_tick(int reload)
     }
     if (reload)
         jg_load();
+    {   /* a finished print the user has not dismissed on the touch screen: the app's state stays 10. Known by the logger session: it was
+         * active in this "printing" period and has ended (the app logged "printer_main_routine exit"). Then Home and jog are allowed. */
+        static int seen;
+        if (HW(H_PSTATE) != 10)
+            seen = jg_unack = 0;
+        else if (s_active)
+            seen = 1, jg_unack = 0;
+        else
+            jg_unack = seen;
+    }
     if (!jg_st)
         return;
     now = now_us();
@@ -400,7 +412,7 @@ static void sgjog_tick(int reload)
         else
             snprintf(jg_msg, sizeof jg_msg, "stopped by the load cell: %+.0f g over%s", jg.trip_g, jg_st == 2 ? " (Z not homed: Home again)" : "");
         jg_end();
-    } else if (HW(H_PSTATE) == 10 || s_active) {
+    } else if ((HW(H_PSTATE) == 10 && !jg_unack) || s_active) {
         snprintf(jg_msg, sizeof jg_msg, "ended: a print job started");
         jg_end();
     } else if (lg_z_trig != jg.trig0) {
@@ -544,7 +556,10 @@ static void sgjog_cmd(const char *c, char *res, size_t len)
         snprintf(res, len, "error: zjog U|D UM (10-100000 um)");
         return;
     }
-    if ((why = z_why_not(c[5] == 'D', &pos)) || !(p = z_axis(&d))) {
+    z_unack_ok = 1;                    /* a finished, not yet dismissed print does not lock the jog */
+    why = z_why_not(c[5] == 'D', &pos);
+    z_unack_ok = 0;
+    if (why || !(p = z_axis(&d))) {
         snprintf(res, len, "error: %s", why ? why : "Z axis not found");
         return;
     }
@@ -671,10 +686,10 @@ static int sgjog_json(char *buf, size_t len)
     if (have && cur_ref(&r, &src) && jg_absk() > 0)
         snprintf(g, sizeof g, "%.0f", (a - r) / w_k);
     js(m, sizeof m, jg_msg);
-    n = snprintf(buf, len, ",\"jog\":{\"ok\":%d,\"st\":%d,\"pos\":%.2f,\"max\":%.1f,\"homed\":%d,\"armed\":%d,\"lim\":%d,\"g\":%s,\"why\":\"%s\",\"msg\":\"%s\","
+    n = snprintf(buf, len, ",\"jog\":{\"ok\":%d,\"st\":%d,\"pos\":%.2f,\"max\":%.1f,\"homed\":%d,\"armed\":%d,\"lim\":%d,\"g\":%s,\"unack\":%d,\"why\":\"%s\",\"msg\":\"%s\","
                  "\"mixset\":%d,\"lv\":{\"ok\":%d,\"ph\":%d,\"have\":%d,\"coarse\":%d,\"t\":%ld,\"pos\":%.2f,\"ml\":%.0f,\"min\":%.1f,\"max\":%.1f,"
                  "\"res\":%.0f}},\"light\":%s%d%s,\"stock\":{\"on\":%d}",
-                 jg_ok && h_ok && w_ok, (int)jg_st, pos, max, homed, in_chitu && h_ok ? HW(Z_ARMED) != 0 : 0, jg_lim, g,
+                 jg_ok && h_ok && w_ok, (int)jg_st, pos, max, homed, in_chitu && h_ok ? HW(Z_ARMED) != 0 : 0, jg_lim, g, jg_unack,
                  jg_st ? "" : why ? why : "", m, mz_set,
                  lv_ok, lv.ph, lvr.have, lvr.coarse, lvr.t, lvr.pos, lvr.ml, lv_ok ? (double)HF(LV_MINLINE) : 0.0, lv_ok ? (double)HF(LV_MAXLINE) : 0.0,
                  lv_ok ? (double)HF(LV_RESERVED) : 0.0,

@@ -3208,7 +3208,11 @@ async function camStart() {
   try {
     const r = await fetch(camBase() + "/cam?print=1", {signal: ac.signal, cache: "no-store"});
     if (!r.ok) throw new Error((await r.text()) || r.status);
-    const ms = new MediaSource(), codec = r.headers.get("X-Codec") || "avc1.64001f";
+    // iPhone Safari has no MediaSource: its ManagedMediaSource (iOS 17.1+) takes the same stream, with remote playback off
+    const MSC = window.MediaSource || window.ManagedMediaSource;
+    if (!MSC) throw new Error("this browser cannot play the live stream (no MediaSource; on an iPhone it needs iOS 17.1 or newer)");
+    if (!window.MediaSource) v.disableRemotePlayback = true;
+    const ms = new MSC(), codec = r.headers.get("X-Codec") || "avc1.64001f";
     v.src = URL.createObjectURL(ms);
     await new Promise(o => ms.addEventListener("sourceopen", o, {once: true}));
     const sb = ms.addSourceBuffer(`video/mp4; codecs="${codec}"`), q = [];
@@ -3292,7 +3296,7 @@ function jgRender() {
   const V = J.lv;
   $("jglvrow").hidden = !(V && V.ok);
   if (V && V.ok) {
-    $("jglevel").disabled = !(free && J.homed && J.armed);
+    $("jglevel").disabled = !(free && J.homed && J.armed) || !!J.unack;
     $("jglvres").textContent = J.st === 3 ? "Measuring… " + (["", "going to the start height", "taking the zero", "coarse pass", "coarse pass", "backing off", "resting", "fine pass", "fine pass", "going back up"][V.ph] || "")
       : V.have ? `${V.pos.toFixed(2)} mm · about ${V.ml} ml${V.coarse ? " (coarse pass only)" : ""} · ${new Date(V.t * 1000).toLocaleTimeString()} · lines ${V.min}–${V.max} mm` + (V.pos < V.min ? " · BELOW the minimum line" : V.pos > V.max ? " · ABOVE the maximum line" : "")
       : "Not measured since the printer was switched on";
@@ -3300,7 +3304,7 @@ function jgRender() {
   $("jgpill").textContent = J.st === 3 ? "MEASURING" : J.st === 2 ? "HOMING" : moving ? "MOVING" : J.why ? "LOCKED" : !J.homed ? "NOT HOMED" : "READY";
   $("jgpill").className = "dlpill" + (moving || (!J.why && !J.homed) ? " red" : !J.why ? " on" : "");
   $("jgsub").textContent = J.why && !moving ? `locked: ${J.why}` : `of ${J.max.toFixed(0)} mm` + (J.g !== null ? ` · force ${J.g} g` : " · no force readings") + ` · stops at ±${J.lim} g`;
-  $("jgmsg").textContent = J.msg ? "Plate: " + J.msg : !J.homed ? "Z is not homed: press Home first." : !J.armed ? "Down is locked until the printer has calibrated its force sensor (about a minute after power-on)." : "";
+  $("jgmsg").textContent = J.unack ? "The print is finished but not dismissed on the printer's screen: Home and jog work; mixing and the level measurement wait for it." : J.msg ? "Plate: " + J.msg : !J.homed ? "Z is not homed: press Home first." : !J.armed ? "Down is locked until the printer has calibrated its force sensor (about a minute after power-on)." : "";
   for (const b of $("jgseg").querySelectorAll("button")) b.classList.toggle("on", +b.dataset.jg === JG.step);
   $("jgup").disabled = !(free && J.homed);
   $("jgdown").disabled = !(free && J.homed && J.armed);
