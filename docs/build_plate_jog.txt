@@ -62,3 +62,16 @@ MIXING STROKES LOST TO A MISSED LOG LINE (mod 8.50, 2026-12-05)
   zc[2] counts the missed lines.
   Same build: no dashboard login (sgwebd.tcl NO LOGIN; POSTs only with Origin http://<host>:3030; the password stays for stock restore
   and password change; /customer/mod/login_required restores the login).
+
+STEP-DOWN PROBE AND RESIN LEVEL FROM THE FIRST CONTACT (mod 8.51, 2026-12-05)
+  Probe (data, video and chart in ~/elegoo/probe-20261205 on the owner's PC, not in the repo): 0.5 mm jog steps from 25 mm down, 3 s
+  settle each, load cell limit 300 g. Force (settled): 0 g in air to 20.5 mm; from 20.0 mm NEGATIVE, about -20 g/mm, to -50 g at 17.5
+  (the resin wets the plate and pulls it down); then +190 g by 15 mm (the plate under; displaced resin raises the level, ~97 g/mm =
+  vat area ~345-355 cm2 with this plate 211.68 x 118.37 mm, matching the machine's 143 x 244 mm); flat +192 g from 15 to 3 mm; squeeze
+  peaks rise from 3 mm; the steady force rises below 1.1 mm (the film). Stopped at 0.47 mm with 3.4 kg steady, 5.8 kg peak.
+  => the app's probe rule (push up > +55 g) fires ~3 mm below the surface: 16.53 / 16.89 mm against a surface at ~20.2 mm.
+  8.51: the coarse pass stops on a 15 g pull (or the old push), the slow pass on two readings pulled down by 8 g (~0.4 mm below the
+  surface), and LV_FILM_MM = 1.0 is taken off: the result is on the low side. A missed slow pass gives no result (no coarse fallback).
+  Protection: peaks went 0.3-5 kg past the limit near the film (5 readings/s, two needed, 1 mm/s; squeeze ~ 1/gap^3) and the first 1 mm
+  up tripped on -2.8 kg suction. 8.51: one reading outside the band trips; every move below 3 mm runs at 0.3 mm/s and a move across
+  3 mm ends there.

@@ -17,7 +17,8 @@
  * move the mean of the last 0.6 s is the starting load v0; with the live zero r (tare / auto-tare; none = v0) the allowed band is
  * min(v0, r) - LIMIT .. max(v0, r) + LIMIT ("more than LIMIT beyond both the zero and the load the move started with": a plate that starts
  * pressed or loaded can be backed off without a false stop). 20 times a second the newest readings (5 Hz) are tested: two in a row outside
- * the band, or one outside by more than twice the limit, or no reading for 1.5 s = axis_stop at once. No readings = no move at all.
+ * the band (one reading: since 8.51, see JG_LOW), or no reading for 1.5 s = axis_stop at once. Below JG_LOW_MM every move runs at
+ * JG_LOW and a move across that height ends there. No readings = no move at all.
  * A Home stopped that way leaves Z not homed: Home again.
  * FINISHED PRINT: the app keeps its "printing" state (10) until the finished screen is dismissed on the touch screen. When the logger
  * session of that print has ended (jg_unack), Home and jog are allowed anyway; the mixing, the wait test and the resin level are not.
@@ -28,9 +29,13 @@
  * the machine's own probe settings (live machine struct: I204 A start position +0x1f4, B end +0x1f8, D speed +0x200, E trigger +0x204,
  * vat width +0x208, depth +0x20c, reserved volume +0x210; resin max / min line +0x1c4 / +0x1c8). Sequence (20 Hz thread): the tilt must be
  * at 0; plate to the probe start position (5 mm/s) -> 6 s still, zero = mean of the last 3 s (plate in air) -> COARSE pass down at the
- * probe speed until (raw - zero) / 100 > trigger (the app's own units and rule) -> axis_stop, 3 mm back up, 3 s still, new zero ->
- * FINE pass down at 0.25 mm/s (0.05 mm per reading) to at most 1.5 mm below the coarse height -> the plate height at the trigger is the
- * resin level; volume = level x width x depth / 1000 ml, the app's own formula (0x79154). Then the plate goes back up to the probe start
+ * probe speed until the plate is pulled down by LV_COARSE_G (or pushed up by the app's trigger) -> axis_stop, 3 mm back up, 3 s still,
+ * new zero -> FINE pass down at 0.25 mm/s (0.05 mm per reading) to at most 1.5 mm below the coarse height until two readings in a row
+ * are pulled down by LV_FINE_G -> level = that plate height - LV_FILM_MM; volume = level x width x depth / 1000 ml, the app's own
+ * formula (0x79154). Why the pull: the step-down probe of 2026-12-05 (docs/build_plate_jog.txt) showed the force first going NEGATIVE
+ * from the first contact (~20.2 mm: the resin wets the plate and pulls it down, about -20 g/mm), and turning positive only ~3 mm lower
+ * as the plate goes under; the app's own rule (push up beyond +55 g) read 16.5-16.9 mm, about 3 mm low. The pull trips about 0.4 mm
+ * below the surface and the film offset is taken off: both make the result rather low than high. Then the plate goes back up to the probe start
  * position. No trigger down to the end position = no resin found. The load cell watch above and the app's guard stay active; "zstop"
  * ends it at once. Result in live.json jog.lv (RAM only).
  *
@@ -56,6 +61,9 @@
 #define JG_LIM_MAX  10000
 #define JG_FAST     5.0f       /* mm/s */
 #define JG_SLOW     1.0f       /* mm/s, moves up to 1 mm */
+#define JG_LOW      0.3f       /* mm/s, every move below JG_LOW_MM: squeezing resin out from under the plate (down) or pulling the plate
+                                  off the film (up) makes kilograms in the last mm (step-down probe 2026-12-05: 0.6-5.8 kg peaks at 1 mm/s) */
+#define JG_LOW_MM   3.0        /* mm: a move across this height ends there (press again to go on, slowly) */
 #define JG_FRESH_US 1500000ull /* a reading older than this is no reading */
 #define JG_HOME_S   240        /* s: a Home must be over by then */
 #define MZ_FILE     "MIXZ"
@@ -70,6 +78,10 @@
 #define LV_FINE_SPD 0.25f      /* mm/s */
 #define LV_FINE_BELOW 1.5      /* mm below the coarse height where the fine pass gives up */
 #define LV_SKIP_US  500000ull  /* readings this soon after a move start are not tested (start jerk) */
+#define LV_COARSE_G 15.0       /* g: the coarse pass stops on a pull of this much (the resin wetting the plate) */
+#define LV_FINE_G   8.0        /* g: the fine pass: two readings in a row pulled down by this much = the plate is in the surface */
+#define LV_FILM_MM  1.0        /* mm: the plate meets the film at about Z 1.0 on this printer (probe 2026-12-05, steady force rises below
+                                  1.1 mm); the level is given above the film, so this is taken off (conservative) */
 #define LV_DET_A    (H_MACH + 0x1f4u)   /* float, probe start position, mm */
 #define LV_DET_B    (H_MACH + 0x1f8u)   /* float, probe end position, mm */
 #define LV_DET_SPD  (H_MACH + 0x200u)   /* float, probe speed, mm/s */
@@ -211,6 +223,8 @@ static void lv_finish(void)            /* the plate is back up: the result */
         lvr.pos = lv.level;
         lvr.ml = lv.level * w * h / 1000.0;
         snprintf(lvr.msg, sizeof lvr.msg, "%.2f mm = %.0f ml%s", lvr.pos, lvr.ml, lvr.coarse ? " (coarse pass only)" : "");
+    } else if (lv.level < -1500) {
+        snprintf(lvr.msg, sizeof lvr.msg, "no surface found on the slow pass: measure again");
     } else {
         snprintf(lvr.msg, sizeof lvr.msg, "no resin found down to %.1f mm", (double)HF(LV_DET_B));
     }
@@ -219,11 +233,14 @@ static void lv_finish(void)            /* the plate is back up: the result */
 }
 
 /* 20 Hz, jg_lock held, no trip: n / a = the newest reading (jg_last2) */
-static void lv_step(int n, double a)
+static void lv_step(int n, double a, double b)
 {
     uint64_t now = now_us();
-    double m, sd, start = HF(LV_DET_A), end = HF(LV_DET_B);
-    int hit = n && now > lv.t_ph + LV_SKIP_US && (a - lv.zero) / 100.0 > (double)HI(LV_DET_THS);
+    double m, sd, start = HF(LV_DET_A), end = HF(LV_DET_B), k = w_k != 0 ? w_k : 100.0;
+    double ga = (a - lv.zero) / k, gb = (b - lv.zero) / k;          /* g, + = pushed up, - = pulled down */
+    int push = n && (a - lv.zero) / 100.0 > (double)HI(LV_DET_THS);  /* the app's own rule: a fallback if no pull shows */
+    int hit = n && now > lv.t_ph + LV_SKIP_US &&
+              (lv.ph == LV_COARSE ? ga < -LV_COARSE_G || push : (n == 2 && ga < -LV_FINE_G && gb < -LV_FINE_G) || push);
     switch (lv.ph) {
     case LV_TOSTART:
         if (now > lv.arrive) {
@@ -252,9 +269,9 @@ static void lv_step(int n, double a)
         } else if (now > lv.arrive) {
             if (lv.ph == LV_COARSE) {                    /* the end position without a touch: no resin */
                 lv.level = -1000;
-            } else {                                     /* the fine pass missed it: the coarse height stands */
-                lv.level = lv.zc;
-                lv.coarse_only = 1;
+            } else {                                     /* the fine pass missed it: the coarse stop may have been a jolt in air;
+                                                            no result rather than a high one */
+                lv.level = -2000;
             }
             lv_go(start, JG_FAST, LV_UP);
         }
@@ -266,7 +283,7 @@ static void lv_step(int n, double a)
                 lv.zc = lv_pos();
                 lv_go(lv.zc + LV_BACK_MM, JG_SLOW, LV_BACK);
             } else {
-                lv.level = lv_pos();
+                lv.level = lv_pos() - LV_FILM_MM;
                 lv_go(start, JG_FAST, LV_UP);
             }
         }
@@ -308,14 +325,14 @@ static void sgjog_poll(void)
         if (!n) {
             if (now_us() > jg.t0 + JG_FRESH_US)
                 jg.trip = 2;
-        } else if (ea > jg_lim * jg_absk() || (n == 2 && ea > 0 && jg_excess(b) > 0)) {
+        } else if (ea > 0) {           /* one reading outside the band: at 5 readings/s two in a row let it run 0.2 s further */
             jg.trip = 1;
             jg.trip_g = (a > jg.hi ? ea : -ea) / jg_absk();
         }
         if (jg.trip)
             ((void (*)(int))(uintptr_t)Z_STOP)(0);
         else if (jg_st == 3)
-            lv_step(n, a);
+            lv_step(n, a, b);
     }
     pthread_mutex_unlock(&jg_lock);
 }
@@ -569,6 +586,10 @@ static void sgjog_cmd(const char *c, char *res, size_t len)
         tgt = max;
     if (tgt < 0)
         tgt = 0;
+    if (pos > JG_LOW_MM + 0.005 && tgt < JG_LOW_MM)      /* fast down to JG_LOW_MM, the rest slowly with the next press */
+        tgt = JG_LOW_MM;
+    else if (pos < JG_LOW_MM - 0.005 && tgt > JG_LOW_MM) /* off the film slowly up to JG_LOW_MM, then fast with the next press */
+        tgt = JG_LOW_MM;
     dist = tgt > pos ? tgt - pos : pos - tgt;
     if (dist < 0.005) {
         snprintf(res, len, "ok: already at the %s end (%.2f mm)", c[5] == 'U' ? "upper" : "lower", pos);
@@ -578,9 +599,9 @@ static void sgjog_cmd(const char *c, char *res, size_t len)
     if (!jg_arm()) {
         snprintf(res, len, "error: no live load cell readings (no protection): not moved");
     } else {
-        float spd = v[0] <= 1000 ? JG_SLOW : JG_FAST;
+        float spd = (pos < JG_LOW_MM + 0.005 && tgt < JG_LOW_MM + 0.005) ? JG_LOW : v[0] <= 1000 ? JG_SLOW : JG_FAST;
         jg_start(1, (float)tgt, dist / spd);
-        snprintf(jg_msg, sizeof jg_msg, "going %s to %.2f mm", tgt > pos ? "up" : "down", tgt);
+        snprintf(jg_msg, sizeof jg_msg, "going %s to %.2f mm%s", tgt > pos ? "up" : "down", tgt, spd == JG_LOW ? " (slowly near the film)" : "");
         ((void (*)(int, int, float, float))(uintptr_t)Z_MOVE)(0, 0, (float)tgt, spd);
     }
     pthread_mutex_unlock(&jg_lock);
