@@ -78,4 +78,4 @@ to `live_backup_<date>/` by convention.
 ## Kill switches
 `touch /customer/mod/<name>` then restart / power-cycle: `sgtap_disable` (whole library), `sgwebd_disable`,
 `sgheat_disable`, `sgwait_disable`, `sgexpo_disable`, `sgzmon_disable`, `sgmx_disable`, `sgtilt_disable`,
-`sgmach_disable`, `machguard_disable`, `sguisleep_disable`, `sgjog_disable` (Home / jog / light). Job logging off: `touch /media/mmcblk0p2/sglog/DISABLE`.
+`sgmach_disable`, `machguard_disable`, `sguisleep_disable`, `sgjog_disable` (Home / jog / light), `zbusy_disable` (mixing: no Z busy query, only the log line). Dashboard login back on: `touch /customer/mod/login_required` + restart sgwebd. Job logging off: `touch /media/mmcblk0p2/sglog/DISABLE`.

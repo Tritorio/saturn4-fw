@@ -47,7 +47,11 @@
 # password as the LAST line of its body, "auth:<password>" (take_auth), and answers 403 unless auth_check accepts it:
 #   set pa [take_auth $body]; set m [auth_check [lindex $pa 1]]; if {$m ne ""} { return [err $c 403 $m] }
 # 5 wrong passwords lock the critical endpoints for 5 minutes. The password is never logged or stored.
-# LOGIN: every POST except /api/login, /api/logout and /api/clock needs the header
+# NO LOGIN (default): the printer is only reachable on the local network, so the dashboard needs no login. Every POST must come
+#   from the dashboard page itself (header Origin: http://<host>:3030), which keeps other web pages in a browser from sending
+#   commands. GET /api/session answers {"in":true,"open":true,...}. "touch /customer/mod/login_required" (+ restart sgwebd)
+#   brings the login below back. The password stays for the critical endpoints above (stock restore, password change).
+# LOGIN (only with mod/login_required): every POST except /api/login, /api/logout and /api/clock needs the header
 #   X-SG-Token: <32 hex> from POST /api/login (body = the printer password, same 5-wrong lock; answer {"ok":true,"token":..,"ttl":s});
 #   missing / unknown = 401 {"error":"login required"}. Tokens live in memory only (a restart ends all logins), at most 20; a login has NO
 #   time limit (it ends by log out, a restart or a password change). GET /api/session -> {"in":b,"left":s,"ttl":s}
@@ -71,6 +75,7 @@ set seq 0
 set sess {}          ;# login sessions: token -> expiry (seconds of uptime)
 set sess_ttl 315360000   ;# a login has no time limit: its expiry is 10 years of uptime away
 set req_tok ""       ;# the X-SG-Token header of the request being handled
+set login_req [file exists [file join [file dirname [info script]] login_required]]   ;# 0 = no login (see NO LOGIN above)
 source [file join [file dirname [info script]] machlib.tcl]
 
 proc log {msg} {
@@ -354,14 +359,18 @@ proc mach_backup {label} {
 }
 
 proc handle {c method path query host body origin} {
-    global csvdir page mfile mbakdir mach_keys livedir stockscript sess sess_ttl req_tok
+    global csvdir page mfile mbakdir mach_keys livedir stockscript sess sess_ttl req_tok login_req
     if {$method eq "OPTIONS"} { return [reply $c 204 ""] }
-    # every write needs a login, except the login itself, the logout and the browser clock (only while it is unset)
-    if {$method eq "POST" && [lsearch {/api/login /api/logout /api/clock} $path] < 0 && ![sess_left 1]} {
+    if {!$login_req} {
+        # no login: every write must come from the dashboard page (a page of another site cannot send commands)
+        if {$method eq "POST" && $origin ne "http://$host:3030"} { return [err $c 403 "send commands from the printer dashboard"] }
+    } elseif {$method eq "POST" && [lsearch {/api/login /api/logout /api/clock} $path] < 0 && ![sess_left 1]} {
+        # every write needs a login, except the login itself, the logout and the browser clock (only while it is unset)
         return [err $c 401 "login required"]
     }
     switch -- "$method $path" {
         "GET /api/session" {
+            if {!$login_req} { return [reply $c 200 "{\"in\":true,\"open\":true,\"left\":$sess_ttl,\"ttl\":$sess_ttl}"] }
             set left [sess_left 0]
             reply $c 200 "{\"in\":[expr {$left > 0 ? "true" : "false"}],\"left\":$left,\"ttl\":$sess_ttl}"
         }

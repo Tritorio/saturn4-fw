@@ -47,3 +47,18 @@ FINISHED PRINT NOT DISMISSED (2026-11-22)
   the wait test and the resin level still wait. Camera card on an iPhone: "Can't find variable: MediaSource" -> the page uses
   ManagedMediaSource where MediaSource is missing (iOS 17.1+). Both installed, NOT yet confirmed on the printer / phone.
   That first print (3031 layers) ran with Stock Mode on and finished.
+
+MIXING STROKES LOST TO A MISSED LOG LINE (mod 8.50, 2026-12-05)
+  Report: the mixer stopped with "the move did not finish in time" after 1 to 6 strokes, although the app logged "axis 0 is idle" for
+  every move; the mod's log tail (sglog.c lf_read) missed the line. Not explained yet (no NULs, no rotation at that moment).
+  The app's own idle line comes from its axis thread (func 0x53bcc, log call 0x543b8) after stepper_busy(0) = 0x89e90 -> stepper ops
+  +0x20 = 0x84114 (read on the printer: stepper[0] = *(0x2fed30), +0x18 ops = 0x2100cc): a request FE 10 <index> to the motion
+  controller under the bus lock 0x3a1590, answer byte >> 4: 0 idle, else busy, 0xfe / 0xff no answer. HI(axis + 0x50) is NOT usable:
+  it jumps to the target when a move starts.
+  Fix (sgheat.c): from distance / speed + 1 s on, two "idle" answers in a row (0.5 s apart) end the stroke like the log line (z_arrived);
+  a log line while the query says busy is a late line of an earlier move and is ignored. A real time-out (distance / speed + 20 s) now
+  stops the axis and takes the plate up to 50 mm (it used to leave the plate in the resin). Signatures zb_sig, kill switch zbusy_disable.
+  live.json heat.zb (1 = query usable), heat.zc = [moves started, ended by the log line, ended by the query, late lines ignored, time-outs]:
+  zc[2] counts the missed lines.
+  Same build: no dashboard login (sgwebd.tcl NO LOGIN; POSTs only with Origin http://<host>:3030; the password stays for stock restore
+  and password change; /customer/mod/login_required restores the login).

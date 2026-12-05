@@ -1658,7 +1658,7 @@
         <button class="btn" type="button" id="logall">Log out all browsers</button>
         <button class="btn" type="button" id="pwchange">Change password…</button>
       </div>
-      <div class="tnote qnote" hidden>Log in with the printer password to change settings; reading stays open. The login has no time limit: it ends when you log out, when the printer restarts, or when the password is changed. "Log out all browsers" ends every login, also on other devices. The password is the printer's telnet root password: changing it ends all logins, and it is asked again before critical actions (now: Return to stock firmware).</div>
+      <div class="tnote qnote" hidden>This printer normally needs no login: it is only reachable on your own network, and the controls accept commands only from this dashboard page. With the file /customer/mod/login_required on the printer (and sgwebd restarted) the login comes back: log in with the printer password to change settings; reading stays open. The login has no time limit: it ends when you log out, when the printer restarts, or when the password is changed. "Log out all browsers" ends every login, also on other devices. The password is the printer's telnet root password: changing it ends all logins, and it is asked again before critical actions (now: Return to stock firmware).</div>
     </div>
     <div class="actions"><button class="btn" value="close">Close</button></div>
   </form>
@@ -2171,24 +2171,26 @@ async function pollLive() {
 }
 
 // ---------- controls: sgwebd.tcl on port 8080 ----------
-// Login: POST /api/login gives a random token; every write sends it as X-SG-Token, a missing or
+// No login (default): sgwebd answers /api/session with open = true; then every control works without a token and the header
+// button only opens the dialog with "Change password" (the telnet root password; still asked before critical actions).
+// Login (only with /customer/mod/login_required on the printer): POST /api/login gives a random token; every write sends it as X-SG-Token, a missing or
 // expired one = 401 and the login dialog opens (the action is not repeated by itself). Reads stay open.
-const AUTH = {tok: "", in: false, left: 0, ttl: 1800};
+const AUTH = {tok: "", in: false, left: 0, ttl: 1800, open: true};   // open = no login needed (until the first session check says otherwise)
 const tokGet = () => { try { return sessionStorage.getItem("sgtok") || localStorage.getItem("sgtok") || ""; } catch (e) { return ""; } };
 const tokPut = (t, stay) => {                              // stay = keep it after closing the browser (localStorage), else this tab only
   try { sessionStorage.removeItem("sgtok"); localStorage.removeItem("sgtok"); if (t) (stay ? localStorage : sessionStorage).setItem("sgtok", t); } catch (e) {}
   AUTH.tok = t;
 };
-AUTH.tok = tokGet(); AUTH.in = !!AUTH.tok; AUTH.left = AUTH.ttl;   // until the first session check
+AUTH.tok = tokGet(); AUTH.in = AUTH.open || !!AUTH.tok; AUTH.left = AUTH.ttl;   // until the first session check
 const NOAUTH = ["/api/clock", "/api/login", "/api/logout"];
 async function helper(path, body) {
-  if (!AUTH.tok && !NOAUTH.includes(path)) { loginAsk(); throw new Error("log in first"); }
+  if (!AUTH.open && !AUTH.tok && !NOAUTH.includes(path)) { loginAsk(); throw new Error("log in first"); }
   let r;
   try {
     r = await fetch(HELPER + path, {method: "POST", headers: AUTH.tok ? {"Content-Type": "text/plain", "X-SG-Token": AUTH.tok} : {"Content-Type": "text/plain"}, body});
   } catch (e) { throw new Error("controls not reachable (port 8080)"); }
   let j = {}; try { j = await r.json(); } catch (e) {}
-  if (r.status === 401) { tokPut(""); AUTH.in = false; AUTH.left = 0; authUi(); loginAsk(); throw new Error("log in first"); }
+  if (r.status === 401) { AUTH.open = false; tokPut(""); AUTH.in = false; AUTH.left = 0; authUi(); loginAsk(); throw new Error("log in first"); }
   if (!r.ok) throw new Error(j.error || r.statusText);
   if (AUTH.in && !NOAUTH.includes(path)) { AUTH.left = AUTH.ttl; authUi(); }
   return j;
@@ -2220,19 +2222,20 @@ setInterval(pingHelper, 10000);
 const ICON_LOCK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 const ICON_OPEN = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>';
 function authUi() {
-  const b = $("loginbtn"), t = AUTH.in ? "Login options" : "Log in";
+  const b = $("loginbtn"), t = AUTH.open ? "Password" : AUTH.in ? "Login options" : "Log in";
   b.className = "loginbtn" + (AUTH.in ? " in" : ""); b.title = t; b.setAttribute("aria-label", t);
-  b.innerHTML = (AUTH.in ? ICON_OPEN : ICON_LOCK) + `<span>${AUTH.in ? "Logged in" : "Log in"}</span>`;
+  b.innerHTML = (AUTH.in ? ICON_OPEN : ICON_LOCK) + `<span>${AUTH.open ? "No login" : AUTH.in ? "Logged in" : "Log in"}</span>`;
   $("vonly").hidden = AUTH.in;
   document.body.classList.toggle("out", !AUTH.in);
-  $("loginfo").textContent = AUTH.in ? "Logged in" : "Logged out (view only)";
+  $("loginfo").textContent = AUTH.open ? "No login needed on this printer" : AUTH.in ? "Logged in" : "Logged out (view only)";
+  $("logbtn").hidden = $("logall").hidden = AUTH.open;
   if (!AUTH.in && $("accdlg").open) $("accdlg").close();         // the session ended while the dialog was open
 }
 async function authPoll() {
   try {
     const r = await fetch(HELPER + "/api/session", {cache: "no-store", headers: AUTH.tok ? {"X-SG-Token": AUTH.tok} : {}});
     const j = await r.json();
-    AUTH.ttl = j.ttl;
+    AUTH.ttl = j.ttl; AUTH.open = !!j.open;
     if (j.in) { AUTH.in = true; AUTH.left = j.left; } else { if (AUTH.tok) tokPut(""); AUTH.in = false; AUTH.left = 0; }
     authUi();
   } catch (e) {}
@@ -2730,7 +2733,7 @@ $("pwchange").addEventListener("click", async () => {
         return !$("pwold").value ? "Enter the current password" : !n || n.length > 64 ? "The new password needs 1 to 64 characters" :
           n !== $("pwnew2").value ? "The two new passwords differ" : ""; }})) { ["pwold", "pwnew", "pwnew2"].forEach(pwTake); return; }
   const old = pwTake("pwold"), nw = pwTake("pwnew"); pwTake("pwnew2");
-  try { const j = await helper("/api/password", withAuth(nw, old)); if (j.loggedout) authOut(); toast("Printer password changed; log in again"); }
+  try { const j = await helper("/api/password", withAuth(nw, old)); if (j.loggedout && !AUTH.open) authOut(); toast(AUTH.open ? "Printer password changed" : "Printer password changed; log in again"); }
   catch (e) { toast("Password: " + e.message, true); }
 });
 
