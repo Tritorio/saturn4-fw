@@ -1,0 +1,77 @@
+BUILD PLATE HOME / JOG, CAMERA LIGHT, MIXING HEIGHTS, STOCK MODE (mod 8.49, mods/src/sgtap/sgjog.c; chitu V1.5.9, RE 2026-11-21)
+=====================================================================================================================
+
+WHERE THE APP'S OWN FUNCTIONS WERE FOUND
+  The app's remote command table (rodata, file offset 0x2c4934, 16-byte rows: name, handler, reply builder, id) lists the commands of the
+  phone app: 0x91 "motor motion" 0xb1728, 0x92 "motor home" 0xb242c, 0x97 "motor stop" 0xb2260, 0x98 "light control" 0xb2310.
+  - motor home: the handler posts the axis names to the app's main queue; the main thread (0x19af8, message type 4) sets the printer state
+    to 7 and, for "Z": log "axis_home(AXIS_Z)", axis_stop(0) 0x535b8, axis_home(0) 0x53774 (for "X" the same with axis 1).
+  - axis_home 0x53774(axis): axis struct +0x4b = 1 (homing), +0x48 = 0, +0x49 = 1 (homing_state), then queues the moves (to the switch at
+    the speed +0x28, back off +0x34, slow approach +0x2c; Z also enables its end stops 2 / 3). It returns at once; the axis thread
+    (0x53bcc) runs them and ends with message 1: +0x48 = 1, +0x4b = 0, +0x4a (home_succeed) = (+0x49 == 3), log
+    "index %d homing_state %d home_succeed %d".
+  - light control 0xb2310: ui param 0x39fe78 + 0x13 (indicate_light_switch) = on, save_ui_params 0x68728, pwm 0x883a8(2, 100 | 0),
+    pwm(5, 100 | 0), then 0x7fb10(on) (a status message to the queue 0x2e1438). PWM table 0x2e16b0: channel 2 = (4, 200), 5 = (7, 200).
+
+WHAT THE MOD DOES
+  - zhome: axis_stop(0) + axis_home(0) from the writer thread (the printer state is left alone, as the mixing does with its moves).
+    Done when +0x4b is 0 again; success = +0x49 == 3 and +0x4a.
+  - zjog U|D UM: absolute axis_move to the position +- UM, clamped to 0 .. travel (+0x3c steps). 1 mm/s up to 1 mm, 5 mm/s above.
+  - Load cell protection in both directions and while homing: see the header of sgjog.c. The app's own guard (docs/foreign_matter_guard.txt)
+    only acts on moves down; the watch here is ours (20 Hz thread, readings at 5 Hz), so a stop comes 0.2 - 0.5 s after the load appears
+    (up to ~2.5 mm at 5 mm/s: use the small steps near anything solid).
+  - light 0|1: the same four steps as the app's handler.
+  - mixz LO HI: Z low / Z high of the resin mixing (sgheat.c), file sglog/MIXZ; "mixz default" = the old fixed heights.
+  - stock 0|1: Stock Mode, file sglog/STOCKMODE. Gates: sgwait.c begin_wait (hands off), sgexpo.c e_latch, sgtilt.c t_move /
+    gs_release_delay / dl_ready / tc_reconcile / sgtilt_slow_wait, sgmx.c "on". NOT covered (not switchable at run time): the CPU patch of
+    the UI thread (tools/patch_cpu.py, part of the image), the machine settings file (Flex Plate values, tilt currents), logging, timelapse.
+
+TEST STATUS (2026-11-21, Saturn 4 Ultra 16K, V1.5.9, files installed live over telnet + power cycle, library md5 ca19c3a6...)
+  Seen working on the printer: boot with the new library (jog / light / stock blocks in live.json, Z homed at 229.85 of 230 mm), the
+  camera light switch, jogs from the top down to 2.85 mm, and the resin mixing started after jogging (default heights 6 / 36 mm, strokes
+  counted normally). The owner reported the functions he tried as working.
+  NOT yet seen: a load cell stop on a real overload, Stop in the middle of a move, a Home started from the dashboard, custom mixing
+  heights (no MIXZ file was written), Stock Mode during a real print and across a power cycle.
+
+RESIN LEVEL ON DEMAND ("zlevel", added after the first test round; RE 2026-11-21)
+  The app's probe-done handler (0x78ff8 in function 0x78e80): pos = the probe result float at 0x2fdab8 + 0x38 (accessor 0x7e6c4), log "pos:%f";
+  pos > live + 0x1c4 (resindetect_max_line, 25.5) = "the resin pos is abnormal high"; pos < live + 0x1c8 (resindetect_min_line, 4) = "abnormal low";
+  else volume = pos x live + 0x208 (sg_resin_probe_width, 143) x live + 0x20c (sg_resin_probe_height, 244) / 1000 (ml), compared with the
+  file's volume plus live + 0x210 (sg_resin_probe_volume_reserved, 100) -> "force print volume over". Values in brackets: this printer's file.
+  The mod runs its own two-pass probe (sgjog.c header) with the same start / end / speed / trigger settings and the same volume formula.
+  NOT TESTED ON A PRINTER YET: installed, waiting for a power cycle.
+
+FINISHED PRINT NOT DISMISSED (2026-11-22)
+  After the first real print the jog stayed locked ("a print job is running") until the finished screen was tapped: the app's state word
+  stays 10 until then. Now jg_unack (state 10, the logger session of this printing period has ended) lets Home and jog through; the mixing,
+  the wait test and the resin level still wait. Camera card on an iPhone: "Can't find variable: MediaSource" -> the page uses
+  ManagedMediaSource where MediaSource is missing (iOS 17.1+). Both installed, NOT yet confirmed on the printer / phone.
+  That first print (3031 layers) ran with Stock Mode on and finished.
+
+MIXING STROKES LOST TO A MISSED LOG LINE (mod 8.50, 2026-12-05)
+  Report: the mixer stopped with "the move did not finish in time" after 1 to 6 strokes, although the app logged "axis 0 is idle" for
+  every move; the mod's log tail (sglog.c lf_read) missed the line. Not explained yet (no NULs, no rotation at that moment).
+  The app's own idle line comes from its axis thread (func 0x53bcc, log call 0x543b8) after stepper_busy(0) = 0x89e90 -> stepper ops
+  +0x20 = 0x84114 (read on the printer: stepper[0] = *(0x2fed30), +0x18 ops = 0x2100cc): a request FE 10 <index> to the motion
+  controller under the bus lock 0x3a1590, answer byte >> 4: 0 idle, else busy, 0xfe / 0xff no answer. HI(axis + 0x50) is NOT usable:
+  it jumps to the target when a move starts.
+  Fix (sgheat.c): from distance / speed + 1 s on, two "idle" answers in a row (0.5 s apart) end the stroke like the log line (z_arrived);
+  a log line while the query says busy is a late line of an earlier move and is ignored. A real time-out (distance / speed + 20 s) now
+  stops the axis and takes the plate up to 50 mm (it used to leave the plate in the resin). Signatures zb_sig, kill switch zbusy_disable.
+  live.json heat.zb (1 = query usable), heat.zc = [moves started, ended by the log line, ended by the query, late lines ignored, time-outs]:
+  zc[2] counts the missed lines.
+  Same build: no dashboard login (sgwebd.tcl NO LOGIN; POSTs only with Origin http://<host>:3030; the password stays for stock restore
+  and password change; /customer/mod/login_required restores the login).
+
+STEP-DOWN PROBE AND RESIN LEVEL FROM THE FIRST CONTACT (mod 8.51, 2026-12-05)
+  Probe (data, video and chart in ~/elegoo/probe-20261205 on the owner's PC, not in the repo): 0.5 mm jog steps from 25 mm down, 3 s
+  settle each, load cell limit 300 g. Force (settled): 0 g in air to 20.5 mm; from 20.0 mm NEGATIVE, about -20 g/mm, to -50 g at 17.5
+  (the resin wets the plate and pulls it down); then +190 g by 15 mm (the plate under; displaced resin raises the level, ~97 g/mm =
+  vat area ~345-355 cm2 with this plate 211.68 x 118.37 mm, matching the machine's 143 x 244 mm); flat +192 g from 15 to 3 mm; squeeze
+  peaks rise from 3 mm; the steady force rises below 1.1 mm (the film). Stopped at 0.47 mm with 3.4 kg steady, 5.8 kg peak.
+  => the app's probe rule (push up > +55 g) fires ~3 mm below the surface: 16.53 / 16.89 mm against a surface at ~20.2 mm.
+  8.51: the coarse pass stops on a 15 g pull (or the old push), the slow pass on two readings pulled down by 8 g (~0.4 mm below the
+  surface), and LV_FILM_MM = 1.0 is taken off: the result is on the low side. A missed slow pass gives no result (no coarse fallback).
+  Protection: peaks went 0.3-5 kg past the limit near the film (5 readings/s, two needed, 1 mm/s; squeeze ~ 1/gap^3) and the first 1 mm
+  up tripped on -2.8 kg suction. 8.51: one reading outside the band trips; every move below 3 mm runs at 0.3 mm/s and a move across
+  3 mm ends there.
