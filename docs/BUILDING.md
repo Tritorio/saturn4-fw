@@ -65,7 +65,10 @@ VARIANT=normal tools/build_mod.sh <number>_<name>_normal
 * `kernel 4.9: UBIFS fmt_version` errors → do not change `tools/build_volume.py`; it refuses wrong parameters.
 * After flashing, the dashboard shows the old page → the browser cached it; hard reload.
 
-## Gauge board at 640 Hz (optional)
+## Gauge board at 640 Hz (optional, highly recommended)
+
+**Optional, but highly recommended.** It gives better and more reliable Force view readings and avoids "beats" on the force graph, which can lead to
+misleading interpretations of the variations in peak peel force.
 
 The image built by default keeps the stock strain-gauge board firmware (about 5 readings per second). Dynamic Tilt
 Travel, the Peel Force Moderator trigger and the release trace were developed and tested with the board at 640 Hz

@@ -14,7 +14,7 @@ Source revision matching mod 8.52. The firmware image is not published; build it
 - **Z single rise:** the plate goes to the next layer height in one move while the tilt starts.
 - **Machine settings:** any line of an uploaded machine gcode can be applied, with a preview and a confirmation for the careful groups.
 - **New dashboard themes:** 10 colour themes besides the default, chosen next to the light / dark button, each in a light and a dark version: Ocean Breeze, Sunset Bliss, Cherry Blossom, Vintage Hues, Watermelon Sorbet, Ocean Sunset, Vibrant Tones, Warm Autumn Glow, Black & Gold Elegance and Stellar Admin Pro.
-- **Gauge board at 640 Hz (optional, not part of the default build):** patch tool with mean and peak hold, see `docs/BUILDING.md`.
+- **Gauge board at 640 Hz (optional but highly recommended; not part of the default build):** patch tool with mean and peak hold, see `docs/BUILDING.md`. It gives better and more reliable Force view readings and avoids "beats" on the force graph, which can lead to misleading interpretations of the variations in peak peel force.
 - **Tools:** Z step test, idle noise and release trace analysis scripts.
 
 **Changed**

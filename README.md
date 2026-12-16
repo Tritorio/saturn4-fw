@@ -31,7 +31,9 @@ separates and set the rules for Dynamic Tilt Travel for faster print speeds.
 **New themes:** besides the default, the dashboard now has 10 colour themes, each in a light and a dark version: Ocean Breeze, Sunset Bliss, Cherry Blossom, Vintage Hues, Watermelon Sorbet, Ocean Sunset, Vibrant Tones, Warm Autumn Glow, Black & Gold Elegance and Stellar Admin Pro.
 Pick one from the list next to the light / dark button.
 
-Dynamic Tilt Travel and Force views were developed with the gauge board at 640 Hz, which the build does **not** include by itself: see [Gauge board at 640 Hz](docs/BUILDING.md#gauge-board-at-640-hz-optional).
+Dynamic Tilt Travel and Force views were developed with the gauge board at 640 Hz, which the build does **not** include by itself. It is optional but **highly recommended**: better and more reliable
+Force view readings, and no "beats" on the force graph that can mislead you about the variations in peak peel force.
+See [Gauge board at 640 Hz](docs/BUILDING.md#gauge-board-at-640-hz-optional-highly-recommended).
 
 ## Screenshots
 
