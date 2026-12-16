@@ -64,3 +64,25 @@ VARIANT=normal tools/build_mod.sh <number>_<name>_normal
 * `mods/customer/mod/shadow missing` → run `tools/mkshadow.sh`.
 * `kernel 4.9: UBIFS fmt_version` errors → do not change `tools/build_volume.py`; it refuses wrong parameters.
 * After flashing, the dashboard shows the old page → the browser cached it; hard reload.
+
+## Gauge board at 640 Hz (optional)
+
+The image built by default keeps the stock strain-gauge board firmware (about 5 readings per second). Dynamic Tilt
+Travel, the Peel Force Moderator trigger and the release trace were developed and tested with the board at 640 Hz
+(about 55 to 72 readings per second reach the app). The force threshold is in grams **per reading**, so its values do
+not carry over to a different reading rate.
+
+The patched board file contains Elegoo code, so it is not in this repository. Make it from your own unpacked firmware
+(after `tools/unpack.py ... --extract-fs`), then build the image as usual:
+
+```bash
+F=upgrade_cbd_app_lcd_strain_gauge_1.1.0.bin
+mkdir -p mods/customer/resources
+python3 tools/patch_gauge_640hz.py work/fs/customer/resources/$F mods/customer/resources/$F --version 1.5.0 --date 2026-11-17
+```
+
+Read `docs/strain_gauge_640hz.txt` first. **Flashing Elegoo's stock firmware does not put the board back:** the board
+bootloader only accepts a file with a newer header. To return to the stock board code, build a stock-code file with a
+newer header (`tools/patch_gauge_40hz.py STOCK OUT --header-only --version 1.6.0 --date <newer date>`), put it in the
+same place and flash that image. A patch that leaves the board not answering can only be fixed through such a file, so
+use it at your own risk.

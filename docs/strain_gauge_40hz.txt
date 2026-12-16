@@ -1,0 +1,178 @@
+STRAIN GAUGE BOARD FIRMWARE - 40 Hz PATCH (branch gauge-40hz, 2026-11-16)
+=========================================================================
+Status: patched file MADE and verified by disassembly. NOT in mods/, NOT in any build, NOT flashed.
+Stock analysis: docs/strain_gauge_board_fw.txt. Script: tools/patch_gauge_40hz.py (refuses anything but the exact stock file).
+
+FILES
+- input : stock /customer/resources/upgrade_cbd_app_lcd_strain_gauge_1.1.0.bin, md5 b6979fd45a811fac2e7a1e74742c9ef9 (16296 B)
+- output: build/gauge_fw_40hz/upgrade_cbd_app_lcd_strain_gauge_1.1.0.bin (build/ is not in git; rerun the script to recreate)
+          file md5 2883248087fcbfe2f03a308aab3228d8, header MD5 field (image md5) a93206fbdc9180440294451787631fc0
+          (default --throttle 19, header version unchanged 1.1.5)
+- size unchanged; 35 bytes differ: header 0x10-0x1f (MD5) + 19 code bytes at file 0x12bc-0x12cb, 0x12de-0x12df, 0x12f2.
+
+WHAT CHANGES (addresses = flash, file offset = addr - 0x08004000 + 0x800)
+1. ReadSample 0x08004ab8: the WriteConfig(0x0C) before every read is gone (it restarted the conversion: ~190 ms per sample).
+   Now: push {r4,lr}; movs r4,r0; bl Read; str r0,[r4]; pop {r4,pc}
+2. The 8 freed bytes at 0x08004ac4: movs r0,#0x1c; bl WriteConfig; pop {r4,pc}
+3. Gauge init wrapper 0x08004ad8 (called once from main, after the GPIO init 0x08004aa0): 'pop {r4,pc}' -> 'b 0x08004ac4'
+   => the CS1237 is configured ONCE at start-up with 0x1C = 40 Hz, PGA 128, channel A (stock 0x0C = 10 Hz, same PGA / channel).
+4. Sampler 0x08004af2: throttle 'cmp r0,#99' -> 'cmp r0,#19': a read starts after > 19 ms and waits for DRDY,
+   so the loop follows the chip's 25 ms conversion period. Expected: ~40 readings/s, UART reply latency <= ~6 ms (was ~167 ms).
+Verified (GNU objdump of the patched image): the code is as above; the only references into 0x08004ab8-0x08004adf are
+main -> 0x08004ad8, sampler -> 0x08004ab8, UART handler -> 0x08004acc (unchanged); no function-pointer literals into the range.
+
+FAIL-SAFE INSIDE THE PATCH
+- WriteConfig gives up silently if DRDY is not seen within 300 ms. Then the chip keeps its power-up default (= stock 10 Hz config)
+  and the board works at ~10 Hz (no restart penalty). A capture shows which case happened (poll interval ~25 ms vs ~100 ms).
+- The chip register survives an MCU reset while powered; a power cycle resets it and the app sets it again at start.
+
+NOT KNOWN (only the real board can tell)
+- Bootloader accept rule. It decides after block 1 (the header); stock file -> CAN CAN = "up to date".
+  Variant A (this file, same version 1.1.5, new MD5): if the bootloader compares the MD5 it flashes; if it compares only
+  version/date it answers CAN again = nothing happens (safe, board stays stock). The sgtap capture of ttyS1 at boot shows which.
+  Variant B (--version 1.1.6): more likely accepted, BUT going back to stock 1.1.5 may then be refused as a downgrade
+  (a stock-content file with version 1.1.7 would be needed). Try A first.
+- Whether the bootloader erases before or after checking, and what it does with a broken application (recovery path:
+  stock file back on the customer volume -> chitu sends it at the next boot; works only if the bootloader still accepts YMODEM).
+- chitu's own use of the rate: it polls when the previous reply arrived (196.7 ms = the board cycle). At 40 Hz the poll rate
+  is set by chitu (unknown loop timing: could be much faster than 40 Hz, values then repeat). Self-check / probe / levelling /
+  foreign-matter guard thresholds or sample-count windows inside chitu may behave differently: check the self-check and a
+  dry run first.
+- Noise: CS1237 40 Hz is about 2x the 10 Hz rms (10 Hz now ~0.3-0.4 g rms) -> ~0.6-0.8 g rms; still far below the peel forces.
+
+MOD FEATURES THAT ASSUME THE ~197 ms POLL (check / adapt before using them with this board firmware)
+- gauge sync (release start delayed to the next poll + phase offset, 8 offsets of 24.6 ms, auto search): becomes mostly
+  pointless at 25 ms; its timing / scoring must be reviewed.
+- dynamic wait / dynamic lift analysis, peel CSV (n column = poll count), peak scatter statistics: rates and windows.
+
+HOW IT WOULD BE TESTED (needs the user's OK at every step)
+1. Put the file into mods/customer/resources/ on this branch and make the next build (55), or the user's choice of a live copy.
+2. Boot with the sgtap capture: YMODEM on ttyS1: CAN after block 1 = refused (nothing changed); ACKs for all 16 blocks + EOT = flashed.
+3. Check: poll interval in the capture / CSV, the self-check (no "SG" error), idle noise, a dry run before any print.
+4. Recovery: a build without the file (stock resource) -> chitu re-sends the stock 1.1.5 at boot (see the unknowns above).
+
+RESULT OF BUILD 55 ON THE PRINTER (2026-11-16 ~15:15, read-only checks over :3030)
+- Installed: /customer/mod/BUILD = 55_mod_8.49_gauge40_normal; /customer/resources gauge file md5 28832480... (the patched one).
+- Boot (app log /media/mmcblk0p2/log2, last boot): block 0 -> ACK + 'C', block 1 (header) sent, then ymodem_transmit 255 / deinit
+  after ~100 ms: the same pattern as the stock 'CAN CAN = up to date'. The board REFUSED the file and still runs 1.1.5 stock.
+- live.json: 5.08 readings/s (71 in 13.8 s), stock rate. Self-check: Inspection SG = 1 (ok).
+=> The bootloader does NOT compare the MD5: it decides on the header version and/or date (bytes 0-6). Nothing changed on the board.
+NEXT (user's decision): a build with a newer header (version 1.1.6 and/or date). Going back to stock code would then need a
+stock-content file with an even newer header (e.g. 1.1.7): possible because the header MD5 is ours to compute.
+Note: the serial capture (sgcap) has had no new files since 2026-10-20, so the boot exchange is known from the app log only.
+
+RESULT OF BUILD 56 ON THE PRINTER (2026-11-16 ~16:20, read-only checks over :3030)
+- Installed: BUILD 56_mod_8.50_gauge40hdr_normal, gauge file md5 e517ca11... (header 1.1.6 / 2026-11-16).
+- Boot: ymodem sent all 17 blocks (SendPacket1..17), ymodem_transmit 0 = SUCCESS (build 55: 255 after block 1).
+  => THE BOARD ACCEPTED AND FLASHED THE PATCHED FIRMWARE. The bootloader rule: a newer header version/date is accepted.
+- Self-check: Inspection SG = 1 (ok). crc_bad 0 in 23095 frames.
+- live.json (tools/analysis/gauge_rate.py, 21 s): 20.3 readings/s (was 5.08), spacing median 50.0 ms (47-50),
+  425 of 427 readings differ from the previous one (fresh samples, not repeats).
+- 20 instead of the planned 40: NOT explained yet. Two hypotheses (unverified):
+  (a) chitu limits the poll: its request function FUN_0007e7d4 sleeps 10 ms after a partial read and 10 ms after a
+      complete reply, plus the caller's own loop (caller not found yet: called through a pointer);
+  (b) the board delivers only every second conversion: e.g. the 46-clock read sequence restarts the conversion the way
+      the config write did (stock: ~2 periods per sample too). The ttyS1 request -> reply latency would tell them apart
+      (capture: sgtap; it has not written cap files since 2026-10-20).
+- gauge sync is ON (auto) and still assumes poll 196.7 ms: it must be switched off or adapted before a real print.
+
+WHY 20.3 AND NOT 40 (analysis 2026-11-16, after build 56)
+- 60 s measurement: 1240 readings, mean spacing 49.15 ms (min 33, max 56), 7 repeats. Stock: 196.68 ms.
+  196.68 / 4 = 49.17: the new period is EXACTLY 4x shorter = locked to the CS1237 oscillator: 2 conversion periods
+  (2 x 24.58 ms) per sample. A sleep-paced chitu loop would not lock to 2 chip periods => the BOARD is the main limit.
+- Board read routine 0x080048b4 clocks the chip 46 times: 24 data bits, 21 more clocks (loop 'cmp r3,#0x14' at
+  0x0800492e), then PA6 driven high + 1 clock. A CS1237 data read is 27 clocks (24 data, 25-26 status, 27 pulls DOUT
+  high); clocks 28-46 are the command phase (as in the config write), here with DIN floating.
+  Hypothesis (unverified, fits both measurements): every 46-clock sequence restarts the conversion and the first result
+  comes 2 periods later. Stock: read + config back to back = one restart -> 2 x 98.3 = 196.7 ms; now: read only ->
+  2 x 24.6 = 49.2 ms.
+- chitu side (stock addresses, found 2026-11-16): the gauge poll THREAD starts at 0x80c34 (created by FUN_00080f78;
+  not a Ghidra function). Loop: usleep(10000) at 0x80d50 -> request FUN_0007e7d4(1, 3, buf) at 0x80d64 -> store -> loop.
+  FUN_0007e7d4: write 4 bytes, select(), read; usleep(10000) after an incomplete read and usleep(10000) after the
+  complete reply. => at least 3 x 10 ms of sleeps per poll: chitu caps at roughly 25-30 polls/s (min spacing seen 33 ms)
+  even if the board delivered 40.
+- Proposed test (not built): board read with 27 clocks ('cmp r3,#0x14' -> 'cmp r3,#1' at file 0x112e: 24 + 2 + 1 = 27),
+  header 1.1.7. Prediction if the hypothesis holds: the board samples at 40/s, the app gets ~25-30/s (chitu-limited) and
+  the spacing is no longer locked at 49.15 ms. Full 40 would then need the chitu poll sleeps shortened (patch_cpu.py style).
+
+RESULT OF BUILD 57 (2026-11-16 ~16:15): installed (BUILD 57, gauge md5 3daf284e...), ymodem 17 blocks result 0 = flashed,
+self-check SG ok, crc_bad 0. Rate UNCHANGED: 20.32 readings/s, spacing 47-51 ms, 5 repeats in 629.
+=> The 46-clock read is NOT the cause (hypothesis rejected). The 27-clock read works (values normal); it stays on the board.
+NEW EXPLANATION (fits builds 56 and 57): the board's main loop is blocked in the read waiting for DRDY almost the whole
+24.6 ms period, so it answers UART requests only right after each conversion. chitu's poll cycle is ~33-40 ms (3 real
+usleep(10000): libsgtap's usleep wrapper only acts on the UI-loop return address) = more than 1 period, less than 2 =>
+each request is answered at the 2nd conversion after the previous reply: locked at 2 periods (49.2 ms) although the board
+samples every period. To get ~40.7/s chitu's poll cycle must be < 24.6 ms.
+chitu sleeps (stock addresses): 0x80d50 movw r0,#10000 (poll loop), 0x7e930 movw r0,#10000 (after an incomplete read: almost
+every poll, select wakes on the first byte), 0x7ea1c movw r0,#10000 (after the complete reply). Proposal (not built): 0x7e930 and
+0x7ea1c -> 1000 us (cycle ~10 + 1 + 1 + ~2 = ~14 ms), via tools/patch_cpu.py. Other loop logic seen in the thread: |new-old| >
+200000 counts check (0x80d24), equal-value counter up to 40 (0x80d80), 5 s timeout (0x80cf0).
+
+NEXT STEP: LIVE TESTING WITHOUT A BUILD (plan 2026-11-16, for the WSL session; nothing done yet)
+State on the printer now: build 57 (gauge board = 1.1.7 / 2026-11-17, 27-clock read, CS1237 40 Hz), app gets 20.3/s.
+1. chitu poll sleeps via libsgtap (no chitu patch, no build): extend the usleep() wrapper in mods/src/sgtap/sgsys.c, which
+   already replaces the UI-loop sleep by return address (U_RET). Gauge sleep sites (stock = printer chitu, words checked
+   2026-11-16 in work/fs/customer/resources/chitu; the CPU patch does not touch them):
+     0x7e930 e3020710 movw r0,#10000 | 0x7e934 ebfe6717 bl usleep | return address 0x7e938  (after an incomplete read)
+     0x7ea1c e3020710 movw r0,#10000 | 0x7ea20 ebfe66dc bl usleep | return address 0x7ea24  (after the complete reply)
+     0x80d50 e3020710 movw r0,#10000 | 0x80d54 ebfe5e0f bl usleep | return address 0x80d58  (poll loop, gauge thread 0x80c34)
+   Proposal: 0x7e938 and 0x7ea24 -> 1000 us, 0x80d58 unchanged (cycle ~14 ms < 24.6 ms period -> expect ~40.7/s).
+   Act only if the code words match (like u_ok for the UI stub); value from a setting file (e.g. sglog/GPOLL, 0 = stock)
+   + kill switch file, shown in live.json (e.g. sys.gp). Build libsgtap (tools/build_sgtap.sh), upload with
+   TPUT=build/sgtap/libsgtap.so=/customer/mod/libsgtap.so tools/tsh.py (back up the running lib first, as before:
+   sglog/live_backup_<date>/), md5 check, then the user POWER-CYCLES (the lib loads only at a power cycle).
+   Measure: tools/analysis/gauge_rate.py 192.168.0.44 30 (expected ~40.7/s, spacing ~24.6 ms, few repeats).
+   If the poll gets too fast (values repeat), raise the value; with the setting file it is a live change.
+2. Board firmware without a build: chitu sends /customer/resources/upgrade_cbd_app_lcd_strain_gauge_1.1.0.bin at every boot,
+   so a new gauge file can be uploaded there by telnet (back up the current one) and takes effect at the next power cycle.
+   Its header MUST be newer than what the board has: now 1.1.7 / 2026-11-17 -> next 1.1.8 (and a date >= 2026-11-17).
+   tools/patch_gauge_40hz.py --version 1.1.8 --date 2026-11-17 [--read27] makes it; --header-only = stock code (back to stock).
+   A later USB build overwrites /customer: keep mods/customer/resources/ and the live file in step (or the build reflashes).
+3. Keep in mind: gauge sync (live.json gsync, on + auto, poll 196.7) assumes the old poll; dynamic wait / lift windows and
+   chitu's own gauge logic (levelling, probe, foreign-matter guard) get more samples: self-check + dry run before a print.
+
+LIVE LIBSGTAP TEST: RESULT 2026-11-16 (WSL session, branch gauge-40hz, commit 022d962; no build, no flash)
+Change: mods/src/sgtap/sgsys.c, usleep() wrapper. The two gauge sleeps that return to 0x7e938 (after an incomplete read) and 0x7ea24
+(after the complete reply) sleep GP_US instead of 10 ms. Each site acts only if its words are the stock ones (movw r0,#10000 =
+0xe3020710 and bl usleep@plt, checked once at start-up, bitmask in live.json). 0x80d58 (poll loop) stays 10 ms.
+  - Setting: <csvdir>/GPOLL = microseconds, 0 = stock, default 1000, accepts whole numbers 0..10000 (re-read every 10 s = live change).
+  - Kill switch: /customer/mod/sggpoll_disable (read at start-up, needs a power cycle). live.json sys.gp {ok:1|2|3, us, cur}.
+  - Built with AA=1 (the normal line uses AA=1 since build 44). First build was AA=0 by mistake; caught by comparing against the
+    build 57 verify lib: new lib cb369a5c... vs running 58b3429a...: the only differences are /customer/mod/sggpoll_disable, "%s/GPOLL"
+    and the ui JSON tail (",\"gp\":{...}"); exported and imported symbols identical.
+Upload: backup of the running lib = /media/mmcblk0p2/sglog/live_backup_20261116/libsgtap.so.58b3429a (md5 verified); new lib uploaded
+as libsgtap.so.new, md5 cb369a5c038d08c565d85ae5a4c4b4dd checked, then mv over /customer/mod/libsgtap.so (a rename, so the running
+chitu's mapping is not overwritten); user power-cycled (no print running).
+RESULT after the power cycle: sys.gp {ok 3, us 1000, cur 1000}; tools/analysis/gauge_rate.py 192.168.0.44 30: 1200 readings,
+39.36 readings/s (was 20.3; predicted ~40.7), spacing median 24.0 ms (min 22.0), 9 repeats of the previous value in 1200 (runs of 2 only),
+crc_bad 0. Max spacing 543 ms and 39 missing seq numbers in the window: NOT investigated (poll hiccup or live.json sampling).
+Rollback: copy the backup lib over /customer/mod/libsgtap.so + power cycle, or touch /customer/mod/sggpoll_disable + power cycle;
+GPOLL 0 = stock timing at once.
+GAUGE SYNC SWITCHED OFF (user 'adjust Gauge sync', live, 'gsync 0 1 25' via POST /api/cmd with the dashboard Origin header, GSYNC file
+now '0 1 25'; auto search and the 25 ms offset kept). Reason: the sync learns its poll clock (sglog.c sglog_on_write, gp_dt_us) only from
+request intervals of 150-260 ms; the app now requests every ~25 ms, so the clock stays at the 196.7 ms default and gs_release_delay()
+would hold each release by up to ~197 ms against a 'last request' only ~25 ms old: a delay without a sync. It is also no longer needed:
+a 0.27 s peel pulse is covered by ~11 readings. Not changed in the code (a poll-clock rule for the fast rate was not written).
+STILL UNCHECKED at ~39/s: Dynamic wait / lift windows and settle rule, chitu's levelling / probe / foreign-matter guard, CSV n:
+self-check + dry run before a real print. The BUILD default for gauge sync is still ON (a GSYNC file on p2 survives a flash).
+Next build (58): build_mod.sh compiles libsgtap from the committed source, so it contains this change (GPOLL default 1000).
+
+LIVE.JSON WINDOW AT 40 Hz (2026-11-16, found when the user asked whether the Force chart shows the new rate): the chart plots every reading it
+receives, but live.json (written every 0.5 s) carried only LIVE_N = 20 readings = 0.49 s at ~39/s, so readings between two page polls were lost
+(~3 %; most likely the 39 missing seq and the 543 ms 'gap' of the rate test - those were display losses, not board / poll gaps; not yet confirmed).
+Board, chitu, CSV and Dynamic wait read the in-process history, not live.json. HIST (4096) is only ~100 s at 40/s. Prepared (not uploaded):
+LIVE_N 60, HIST 32768 (13.6 min again), lib 2a9a288c. Checked for other 5 Hz assumptions: session_start keeps the newest 64 of the 2 s before the
+start (fine); the wait / settle windows break on a time limit (rate independent); gs_peak scans all of HIST (gauge sync is off).
+
+DRY RUN 2026-11-16 (user started it, stopped at layer 7; read-only recorder over :3030, 897 s, job Image_23_test, build 57 + lib cb369a5c)
+  Rate 39.8 readings/s received (~40.7/s by seq) in EVERY phase (level, wait, lift, drop, rest, exposure, settle); crc_bad 0; no alerts; repeats 170 / 35720.
+  Dynamic wait: layer 0 = 501 s (heated first wait), then 97, 76, 26, 19, 14, 11, 8.6 s; slope at the end of each wait -0.2 .. -0.8 g/s
+  (rule grad2 1.0 g/s over 1.6 s), noise sd ~0.6 g per second at 40/s. Absolute grams unusable (the tare changed at layer 7).
+  Missing: 752 seq (2 %): scattered single readings (live.json window of 20) + four 1.03 s gaps with 41 contiguous seq missing at t = 23, 51, 78,
+  105 s (every ~27 s, only during layer 0's heated wait) = readings existed in the printer but not in live.json: probably a 1-1.5 s stall of the writer
+  thread. Cause not confirmed; may come back in the next print. CSV rows, finished file, Dynamic lift: NOT checked (run stopped at layer 7).
+LIB 2a9a288c LIVE (uploaded after the dry run, user power-cycled): LIVE_N 60, HIST 32768 (commit 1da633a). Backups on the printer in
+sglog/live_backup_20261116/: libsgtap.so.58b3429a (build 57), libsgtap.so.cb369a5c (GPOLL only). Check 30 s idle: seq contiguous (missing 0, was 39),
+40.66 readings/s, spacing median 24.0 / max 27.0 ms (was max 543), repeats 6 / 1259, sys.gp ok 3, live.json r = 60 rows, crc_bad 0.
+=> the earlier 39 missing seq / 543 ms 'gap' were live.json display losses (CONFIRMED), not board / poll gaps.
+Next build (58) compiles these sources, so it contains both lib changes. Gauge sync stays OFF live (GSYNC '0 1 25').

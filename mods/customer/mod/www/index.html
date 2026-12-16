@@ -9,12 +9,96 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <script>try { if (localStorage.getItem("sgtheme") === "light") document.documentElement.dataset.theme = "light"; } catch (e) {}</script>
+<script>
+/* Colour palettes of the dashboard: every CSS variable of the theme is generated from a short definition, so a palette is ~10 colours.
+ * Palettes: 9 Coolors palettes (hex codes from the user) + Stellar Admin Pro (bootstrapdash.com, exact). Every palette works in BOTH modes (bright / dark):
+ * the sun / moon button switches the mode inside the palette; the page and card backgrounds are a light tint / dark shade of the palette's base colour.
+ * Roles the palette does not contain (purple, warn, bad, orange, ...) are generic colours chosen to fit; they are marked (g). */
+(function () {
+  const hex = h => { h = h.replace("#", ""); if (h.length === 3) h = h.split("").map(c => c + c).join(""); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); };
+  const toh = a => "#" + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("");
+  const mix = (a, b, t) => { const x = hex(a), y = hex(b); return toh(x.map((v, i) => v + (y[i] - v) * t)); };
+  const alpha = (a, t) => a + Math.round(t * 255).toString(16).padStart(2, "0");
+  const lum = h => { const c = hex(h).map(v => { v /= 255; return v <= .03928 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };
+  const cr = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + .05) / (Math.min(x, y) + .05); };
+  const ensure = (fg, bg, min, toward) => { let c = fg; for (let i = 0; i < 24 && cr(c, bg) < min; i++) c = mix(c, toward, .12); return c; };
+  const onTxt = c => cr(c, "#ffffff") >= cr(c, "#0b0b0b") ? "#ffffff" : "#0b0b0b";   // the better of white / black on this colour
+  // p: mode, bg (page), card, ink (text), accent (the "green" role: switches, ON, charts), accent2 (the "blue" role), purple, warn (yellow role), bad (red role), orange
+  // background of a mode: an exact one from the source (p.light / p.dark = {bg, card, ink}), else a light TINT of the palette's base colour for the bright theme
+  // and a dark SHADE of it for the dark theme
+  function surfaces(p, mode) {
+    const o = p[mode];
+    if (o) return o;
+    const base = p.base || p.accent;
+    if (mode === "dark") { const bg = mix("#000000", base, .13), card = mix(bg, "#ffffff", .06); return {bg: bg, card: card, ink: mix("#ffffff", base, .07)}; }
+    return {bg: mix("#ffffff", base, .1), card: mix("#ffffff", base, .02), ink: mix("#0a0d14", base, .16)};
+  }
+  function vars(p, mode) {
+    mode = mode || "dark";
+    const sf = surfaces(p, mode), dark = mode === "dark", ink = sf.ink, card = sf.card, bg = sf.bg, toward = ink;
+    const card2 = mix(card, ink, .05), line = mix(card, ink, .12), muted = ensure(mix(ink, card, .45), card, 4.5, ink), ink2 = mix(ink, card, .28), ink3 = mix(ink, card, .12);
+    const acc = p.accent, acct = ensure(acc, card, 4.5, toward), acc2 = p.accent2, acc2t = ensure(acc2, card, 4.5, toward), pu = ensure(p.purple, card, 4.5, toward);
+    const wr = p.warn, wrt = ensure(wr, card, 3, toward), bad = p.bad, errtxt = ensure(bad, card, 4.5, toward), org = ensure(p.orange, card, 3, toward);
+    const warnbg = mix(card, wr, .16), cbg = mix(card, wr, .22), lotag = mix(card, acc2, .2), hitag = mix(card, p.orange, .22), dangerbg = mix(card, bad, .18);
+    return {
+      "--bg": bg, "--card": card, "--card2": card2, "--line": line, "--ink": ink, "--ink2": ink2, "--muted": muted, "--green": acc, "--green-deep": mix(acc, "#000000", .25),
+      "--blue": acc2t, "--grey": mix(card, ink, .2), "--warn": wrt, "--bad": bad, "--gfill": acc, "--gtxt": acct, "--swon": acc, "--swoff": mix(card, ink, .3),
+      "--knob": dark ? ink2 : "#ffffff", "--knobon": onTxt(acc), "--onacc": onTxt(acc), "--warnfill": wr, "--bgimg": "none", "--thumbbg": card2, "--thumbbg2": card2, "--cardbd": line,
+      "--fill1": mix(card, ink, .08), "--btnbg": mix(card, ink, .1), "--btnhov": mix(card, ink, .16), "--pilltxt": muted, "--pillbd": alpha(muted, .4),
+      "--onbg": mix(card, acc, .2), "--onbg2": mix(card, acc, .18), "--onbg3": mix(card, acc, .22), "--gtxt2": ensure(acc, mix(card, acc, .22), 4.5, toward), "--gbd": alpha(acct, .4),
+      "--selsub": mix(acct, ink, .35), "--seltag": acct, "--pu": pu, "--pubg": mix(card, pu, .18), "--cblue": acc2t, "--bluebg": mix(card, acc2, .15),
+      "--lobg": mix(card, acc2, .12), "--dlo": mix(card, acc2, .25), "--dhi": mix(card, p.orange, .22), "--dpu": mix(card, pu, .25), "--hibg": mix(card, p.orange, .15),
+      "--lotag": lotag, "--lotagtxt": ensure(acc2, lotag, 4.5, toward), "--hitag": hitag, "--hitagtxt": ensure(p.orange, hitag, 4.5, toward), "--errtxt": errtxt,
+      "--dangerbg": dangerbg, "--errbg": mix(card, bad, .12), "--orange": org, "--cyellow": wrt, "--yline": alpha(wrt, .55), "--yline2": alpha(wrt, .53),
+      "--warnbgb": warnbg, "--warnbg": warnbg, "--cbg": cbg, "--cbg2": cbg, "--mbg": warnbg, "--exbantxt": ensure(wr, cbg, 4.5, toward), "--mnotetxt": ensure(wr, warnbg, 4.5, toward),
+      "--cgreen": ensure(acc, card, 3, toward), "--ringtrack": alpha(acc, .13), "--muted2": muted, "--ink3": ink3, "--axis": mix(card, ink, .38), "--grid": mix(card, ink, .1),
+      "--axis2": mix(card, ink, .45), "--bd2": mix(card, ink, .17), "--bd3": mix(card, ink, .24), "--input": dark ? mix(bg, card, .5) : bg, "--input2": bg,
+      "--tipbg": alpha(card, .93), "--backdrop": dark ? "#000000aa" : "#00000066", "--st0": acc2t, "--st1": ensure(mix(acc, acc2, .5), card, 3, toward), "--st2": muted, "--st3": pu, "--st4": wrt
+    };
+  }
+  const G = {purple: "#8a63d2", warn: "#e0a100", bad: "#e5484d", orange: "#ee7a2f"};   // (g) generic fallbacks for roles a palette has no colour for
+  const pal = (k, n, base, o) => Object.assign({k: k, n: n, base: base}, G, o);
+  const P = [
+    // Coolors palettes (user's list); accent = the "green" role (switches, ON, charts), accent2 = the "blue" role
+    pal("oceanbreeze", "Ocean Breeze", "#0077b6", {accent: "#00b4d8", accent2: "#0077b6"}),
+    pal("sunsetbliss", "Sunset Bliss", "#8f2d56", {accent: "#218380", accent2: "#73d2de", purple: "#8f2d56", warn: "#ffbc42", bad: "#d81159"}),
+    pal("cherryblossom", "Cherry Blossom", "#6d7275", {accent: "#c20114", accent2: "#6d7275", bad: "#e0561b"}),
+    pal("vintagehues", "Vintage Hues", "#2d728f", {accent: "#3b8ea5", accent2: "#2d728f", warn: "#f5ee9e", orange: "#f49e4c", bad: "#ab3428"}),
+    pal("watermelon", "Watermelon Sorbet", "#073b4c", {accent: "#06d6a0", accent2: "#118ab2", warn: "#ffd166", bad: "#ef476f"}),
+    pal("oceansunset", "Ocean Sunset", "#355070", {accent: "#b56576", accent2: "#355070", purple: "#6d597a", warn: "#eaac8b", orange: "#e56b6f", bad: "#d64550"}),
+    pal("vibranttones", "Vibrant Tones", "#4d908e", {accent: "#43aa8b", accent2: "#277da1", purple: "#577590", warn: "#f9c74f", bad: "#f94144", orange: "#f8961e"}),
+    pal("autumnglow", "Warm Autumn Glow", "#003049", {accent: "#f77f00", accent2: "#2b7a9b", warn: "#fcbf49", bad: "#d62828", orange: "#f77f00"}),
+    pal("blackgold", "Black & Gold Elegance", "#14213d", {accent: "#fca311", accent2: "#4a6fb5", warn: "#fca311", dark: {bg: "#000000", card: "#14213d", ink: "#e5e5e5"}, light: {bg: "#e5e5e5", card: "#ffffff", ink: "#14213d"}}),
+    // exact hex codes from bootstrapdash.com (one mode exact, the other derived)
+    pal("stellar", "Stellar Admin Pro", "#222233", {accent: "#38ce3c", accent2: "#8e32e9", purple: "#8e32e9", warn: "#ffde73", bad: "#ff4d6b", orange: "#ff9b6a", dark: {bg: "#181824", card: "#222233", ink: "#eeeef5"}}),
+  ];
+  const root = () => document.documentElement;
+  let cur = "default", applied = [];
+  const curMode = () => root().dataset.theme === "light" ? "light" : "dark";
+  // apply(k, mode): mode "light" | "dark", default = the page's current one; "default" removes the palette
+  function apply(k, mode) {
+    const r = root();
+    for (const v of applied) r.style.removeProperty(v);
+    applied = [];
+    const p = P.find(x => x.k === k);
+    if (!p) { cur = "default"; try { localStorage.setItem("sgpalette", "default"); } catch (e) {} return; }
+    mode = mode || curMode();
+    const v = vars(p, mode);
+    for (const n in v) { r.style.setProperty(n, v[n]); applied.push(n); }
+    if (mode === "light") r.dataset.theme = "light"; else delete r.dataset.theme;
+    cur = k;
+    try { localStorage.setItem("sgpalette", k); } catch (e) {}
+  }
+  window.SGPAL = {list: P, apply: apply, vars: vars, cr: cr, get cur() { return cur; }};
+  try { const k = localStorage.getItem("sgpalette"); if (k && k !== "default") apply(k); } catch (e) {}
+})();
+</script>
 <style>
   /* colours sampled from the printer's own UI images; dark = the default, light = the header button (data-theme on <html>) */
   :root {
     --bg: #000; --card: #1a1a1a; --card2: #232323; --line: #2c2c2c; --ink: #ffffff; --ink2: #b4b4b4; --muted: #8f8f8f;
     --green: #79d853; --green-deep: #1bb83d; --blue: #799fff; --grey: #4e4e4e; --warn: #f0b429; --bad: #ff5c5c;
-    --gfill: #79d853; --gtxt: #79d853; --swon: #79d853; --swoff: #4e4e4e; --knob: #b4b4b4; --knobon: #0b1a05;
+    --gfill: #79d853; --gtxt: #79d853; --swon: #79d853; --swoff: #4e4e4e; --knob: #b4b4b4; --knobon: #0b1a05; --onacc: #0b1a05;
     --warnfill: #f0b429; --bgimg: url(/customer/resources/image/2041.png); --thumbbg: #000; --thumbbg2: #111;
     --cardbd: #222; --fill1: #2a2a2a; --btnbg: #2e2e2e; --btnhov: #383838; --pilltxt: #a3a3a3; --pillbd: #a3a3a366;
     --onbg: #1f3a17; --onbg2: #1d3313; --onbg3: #233a19; --gtxt2: #8fe36a; --gbd: #8fe36a66; --selsub: #a8bba0;
@@ -42,6 +126,8 @@
     --axis2: #8a8d83; --bd2: #c9ccc3; --bd3: #b6b9b0; --input: #f3f4f1; --input2: #f3f4f1; --tipbg: #ffffffee;
     --backdrop: #0006; --st0: #3a5fd0; --st1: #0e8f96; --st2: #868a80; --st3: #8a45d0; --st4: #a86f00;
   }
+  .palsel { height: 40px; max-width: 150px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 0 8px; font: inherit; font-size: 13px; cursor: pointer; }
+  .palsel:focus-visible { outline: 2px solid var(--gfill); outline-offset: 2px; }
   .themebtn { border: 1px solid var(--line); background: var(--card); color: var(--ink); width: 40px; height: 40px; border-radius: 10px;
     display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; padding: 0; }
   .themebtn:hover { background: var(--card2); }
@@ -62,7 +148,7 @@
   [data-tg][aria-checked="true"]::after { background: radial-gradient(circle at 32px 50%, var(--knobon) 9px, transparent 10px), var(--swon); }
   [data-tg][data-dis="1"] { opacity: .5; cursor: default; }
   [data-tg]:focus-visible { outline: 2px solid var(--gfill); outline-offset: 3px; border-radius: 6px; }
-  /* Dynamic wait and Dynamic lift are always there (no open / close buttons): side by side under the Force card (each card keeps its own height ) */
+  /* Dynamic wait and Peel Force Moderator are always there (no open / close buttons): side by side under the Force card (each card keeps its own height ) */
   #dwopen, #dlopen, #dwclose, #dlclose { display: none !important; }
   #wtop { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 16px; align-items: start; margin-bottom: 12px; }
   @media (min-width: 1200px) { #wtop { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -73,6 +159,7 @@
   .loginbtn:hover { background: var(--card2); }
   .loginbtn:focus-visible { outline: 2px solid var(--gfill); outline-offset: 2px; }
   .loginbtn.in { border-color: var(--gbd); color: var(--gtxt); }
+  .hopt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink2); cursor: pointer; }
   .vonly { background: var(--card2); border-radius: 8px; padding: 10px 12px; color: var(--ink2); font-size: 13px; margin: 0 2px 12px; }
   .vonly { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
   .vonly .tnote { flex-basis: 100%; }
@@ -224,7 +311,7 @@
   .wrow { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap;
     font-size: 13px; color: var(--ink2); }
   .wrow b { color: var(--ink); font-weight: 500; }
-  .wtag { font-size: 11px; font-weight: 500; color: #0b1a05; background: var(--green); border-radius: 5px;
+  .wtag { font-size: 11px; font-weight: 500; color: var(--onacc); background: var(--green); border-radius: 5px;
     padding: 1px 6px; margin-right: 8px; }
   .wtag.h { color: #1a1205; background: var(--warnfill); }
   .wbox .prog { margin: 0; }
@@ -262,6 +349,7 @@
   .wchart { position: relative; touch-action: pan-y; }
   .wlast { position: absolute; right: 0; top: 24px; background: var(--card2); border-radius: 6px; padding: 3px 8px; font-size: 12px; color: var(--ink2); white-space: nowrap; }
   .wlast b { color: var(--ink); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .wchart .tip { z-index: 5; }   /* the hover overlay must stay above the "Last wait" box (it comes later in the DOM) */
   .wtiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
   @media (max-width: 560px) { .wtiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .wtile { background: var(--card2); border-radius: 8px; padding: 8px 10px; min-width: 0; }
@@ -273,7 +361,7 @@
   .wtchips { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
   .wtchips span { border-radius: 999px; padding: 4px 10px; font-size: 12px; background: var(--btnbg); color: var(--ink2); }
   .wtchips span.done { background: var(--onbg); color: var(--gtxt); }
-  .wtchips span.now { background: var(--gfill); color: #0b1a05; font-weight: 500; }
+  .wtchips span.now { background: var(--gfill); color: var(--onacc); font-weight: 500; }
   .wtlive { display: flex; gap: 22px; flex-wrap: wrap; align-items: baseline; margin: 8px 0 2px; }
   .wtlive b { font-size: 28px; font-weight: 300; font-variant-numeric: tabular-nums; }
   .wtlive small { color: var(--muted); font-size: 12px; margin-left: 4px; }
@@ -522,7 +610,7 @@
   @media (min-width: 1200px) { body.wide-on .layout { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); } }
   #wza { grid-area: za; } #wzb { grid-area: zb; }
   .wzone { display: flex; flex-direction: column; min-width: 0; }
-  /* work area: every card except Force is half width (as Dynamic wait / Dynamic lift) and the cards are packed in two columns, each as
+  /* work area: every card except Force is half width (as Dynamic wait / Peel Force Moderator) and the cards are packed in two columns, each as
      tall as it needs to be, so there are no empty pockets (before: a grid with equal row heights and the Tilt speed /
      Slow layers / Login / Settings / Machine settings cards full width). #wfull stays in the script but is no longer used. */
   /* Camera card (live view on): single column = right under the Status card (DOM order); two columns (900-1199 px) = on top of the right column,
@@ -533,11 +621,12 @@
   #wwork { display: block; }
   /* masonry: from 1200 px a grid of two columns with 4 px rows; the script gives every card "grid-row-end: span N" from its own height
      (masSpan), and the dense auto placement puts the next card into the column that is shorter at that moment: no empty pockets under a short card.
-     Dynamic wait and Dynamic lift are the first cards of this area (left / right). */
+     Dynamic wait and Peel Force Moderator are the first cards of this area (left / right). */
   @media (min-width: 1200px) { #wwork { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 4px; grid-auto-flow: row dense; column-gap: 16px; align-items: start; } }
   #wfull { display: none; }
   #wwork > .card { margin: 0 0 12px; min-width: 0; break-inside: avoid; }
   #wwork:has(> .card:not([hidden])) { margin-bottom: 0; }
+  .capsep { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); }
   .dlpill { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; background: var(--fill1); color: var(--pilltxt); white-space: nowrap; }
   .dlpill.red { background: var(--cbg); color: var(--warn); }
   .dlpill.on { background: var(--onbg); color: var(--gtxt2); }
@@ -570,7 +659,7 @@
   .actions, .pctl { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
   .btn { border: 0; border-radius: 8px; padding: 8px 14px; font: inherit; font-weight: 500;
     font-size: 14px; cursor: pointer; color: var(--ink); background: var(--grey); }
-  .btn.primary { background: var(--green); color: #0b1a05; }
+  .btn.primary { background: var(--green); color: var(--onacc); }
   .btn:disabled { opacity: .5; cursor: default; }
   .btn:active:not(:disabled) { transform: translateY(1px); }
   .toast { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--card2);
@@ -616,7 +705,7 @@
   .steps .n { width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--grey);
     display: grid; place-items: center; font-size: 11px; }
   .steps li.cur .n { border-color: var(--gfill); color: var(--gtxt); }
-  .steps li.done .n { background: var(--green); border-color: var(--green); color: #0b1a05; }
+  .steps li.done .n { background: var(--green); border-color: var(--green); color: var(--onacc); }
   .steps .v { font-variant-numeric: tabular-nums; color: var(--ink2); }
   .instr { background: var(--card2); border-radius: 8px; padding: 10px 12px; font-size: 14px; margin-bottom: 10px; }
   .prog { height: 6px; border-radius: 3px; background: var(--fill1); overflow: hidden; margin: 2px 0 6px; }
@@ -652,7 +741,7 @@
   .ib.del:hover { color: var(--errtxt); }
   .ib:disabled { opacity: .35; cursor: default; }
   .ib svg { width: 18px; height: 18px; }
-  .pill { font-size: 11px; color: #0b1a05; background: var(--green); border-radius: 6px; padding: 1px 6px;
+  .pill { font-size: 11px; color: var(--onacc); background: var(--green); border-radius: 6px; padding: 1px 6px;
     margin-left: 6px; vertical-align: 1px; }
   .empty { color: var(--muted); font-size: 13px; padding: 10px 2px; }
   @media (max-width: 420px) {
@@ -688,6 +777,7 @@
   .mrow.head { border-top: 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; padding-bottom: 6px; }
   .mrow .nm { min-width: 0; }
   .mrow .cd { color: var(--muted); font-size: 12px; font-family: "Roboto Mono", monospace; overflow-wrap: anywhere; }
+  .mrow.careful .cd { color: var(--warn); }
   .mrow .nv { text-align: right; color: var(--ink2); font-variant-numeric: tabular-nums; }
   .mrow .fv { font-weight: 500; color: var(--warn); font-variant-numeric: tabular-nums; }
   .mrow .ar { color: var(--muted); text-align: center; }
@@ -731,9 +821,11 @@
     </div>
     <div class="hdrbtns">
       <button class="loginbtn" id="loginbtn" type="button" aria-label="Log in" title="Log in"></button>
+      <select class="palsel" id="palsel" aria-label="Colour palette" title="Colour palette"></select>
       <button class="themebtn" id="themebtn" type="button" aria-label="Switch to light theme" title="Switch to light theme"></button>
     </div>
   </header>
+  <div class="vonly" id="cqnote" hidden><span id="cqtxt"></span></div>
   <div class="vonly" id="vonly"><span>View only. Log in to change settings.</span>
     <button class="qbtn" data-q="vonly" aria-expanded="false" aria-label="Show or hide the explanation" title="Explanation">?</button>
     <div class="tnote qnote" hidden>Reading stays open. Controls that write to the printer (settings, tare, tilt, profiles) need the printer password. Print control, file delete and upload use the printer's own interface and are not covered by this login.</div></div>
@@ -1091,7 +1183,7 @@
     <div class="fbtns bottom">
       <button class="btn" id="dwopen" aria-expanded="false" aria-controls="dwcard" title="Start the exposure when the resin has settled">Dynamic wait</button>
       <button class="btn" id="gsopen" aria-expanded="false" aria-controls="gscard" title="Start each release at a fixed phase of the gauge readings (removes the beat in the peel peaks)" hidden>Gauge sync</button>
-      <button class="btn" id="dlopen" aria-expanded="false" aria-controls="dlcard" title="Speed up the release after the separation" hidden>Dynamic lift</button>
+      <button class="btn" id="dlopen" aria-expanded="false" aria-controls="dlcard" title="Speed up the release after the separation" hidden>Peel Force Moderator</button>
       <button class="btn" id="tare" aria-pressed="false" title="Tare in the wait: in each wait after retract the zero moves to the settled level (the Dynamic wait card's settings)">Tare</button>
       <button class="btn" id="calopen" title="Calibrate with 3 known weights">Calibrate</button>
     </div>
@@ -1264,9 +1356,9 @@
 
   <section class="card" id="dlcard" hidden>
     <div class="cal-head">
-      <div style="min-width: 0"><div class="label">Dynamic lift</div><div class="status" id="dlstate">Off</div><div class="sub">Speed up the release after the separation · ignores the stage angles</div></div>
+      <div style="min-width: 0"><div class="label">Peel Force Moderator</div><div class="status" id="dlstate">Off</div><div class="sub">Speed up the release after the separation · ignores the stage angles</div></div>
       <span class="dlpill" id="dlpill">OFF</span>
-      <span class="hbtns"><button class="qbtn" data-q="dlcard" aria-expanded="false" aria-label="Show or hide the explanation" title="Explanation">?</button><button class="x" id="dlclose" aria-label="Close Dynamic lift">×</button></span>
+      <span class="hbtns"><button class="qbtn" data-q="dlcard" aria-expanded="false" aria-label="Show or hide the explanation" title="Explanation">?</button><button class="x" id="dlclose" aria-label="Close Peel Force Moderator">×</button></span>
     </div>
       <div class="dlstat" id="dlstat" hidden></div>
   <label class="cxhide hsw" style="margin-top: 4px; border-top: 0; padding-top: 0"><span>Speed up the release after the separation <span class="sub" style="font-weight:400">· ignores the stage angles</span></span><input type="checkbox" id="dlon" role="switch"></label>
@@ -1314,7 +1406,7 @@
         <div class="sub qnote" id="dlstnote" hidden style="margin-top: 6px">Before this layer the release uses the set speeds of the Tilt speed card, unchanged. 1 = from the first layer.</div>
       </div>
       </div>
-      <div class="cx tnote qnote" id="dlnote" hidden>The release starts at the speed set above for stage 1 (never higher, never under 10 °/s) and switches to the fast speed (stage 2) two readings after the force peak, when the force is recovering. After each layer: if the peak is above the limit the start speed is lowered by the slower step, layer by layer, until the peak is below the lower level; then it is raised by the faster step while the peak stays below the limit. If the force stays below 100 g after 20° there is no peel: fast at once. Layers of a slow-layer list keep the slow set. The stage angles of the release are ignored while it is on.</div>
+      <div class="cx tnote qnote" id="dlnote" hidden>The release starts at the speed set above for stage 1 (never higher, never under 10 °/s) and switches to the fast speed (stage 2) when the layer has separated: the same trigger as Dynamic Tilt Travel. It watches the change of the force between two consecutive readings (Delta = previous − this reading): positive while the pull builds (a pull counts once the Delta exceeds the Min force threshold of the Dynamic Tilt Travel card), negative when the layer separates, positive again when that recovery is over; that last switch is the trigger. After each layer: if the peak is above the limit the start speed is lowered by the slower step, layer by layer, until the peak is below the lower level; then it is raised by the faster step while the peak stays below the limit. If the trigger is still not armed after 20° (no Delta above the Min force threshold) there is no peel: fast at once. The peak force of the layer (how deep the pull gets) is still what sets the next start speed. Layers of a slow-layer list keep the slow set. The stage angles of the release are ignored while it is on.</div>
       <div class="cx tfoot">
         <div class="sub" id="dlres"></div>
         <div class="fbtns">
@@ -1323,6 +1415,92 @@
         </div>
       </div>
   </section>
+
+  <section class="card" id="ttcard" hidden>
+    <div class="cal-head">
+      <div style="min-width: 0"><div class="label">Dynamic Tilt Travel</div><div class="status" id="capstate">Off</div><div class="sub">Stop the tilt early once the layer has separated · with or without Peel Force Moderator</div></div>
+      <span class="dlpill" id="cappill">OFF</span>
+      <span class="hbtns"><button class="qbtn" data-q="ttcard" aria-expanded="false" aria-label="Show or hide the explanation" title="Explanation">?</button></span>
+    </div>
+    <div class="dlstat" id="capchart" hidden></div>
+    <div class="dlstat" id="capstat"></div>
+    <label class="cxhide hsw" style="margin-top: 4px; border-top: 0; padding-top: 0"><span>Stop the tilt early after the separation <span class="sub" style="font-weight:400">· never below the minimum angle</span></span><input type="checkbox" id="capon" role="switch"></label>
+    <button class="cxbar" type="button" aria-expanded="false"><span>Settings</span><i>▾</i></button>
+    <div class="cx wgrid dl2">
+      <div class="hbox">
+        <label class="label" for="cap-fix">Minimum angle</label>
+        <div class="step">
+          <button class="sb" data-cap="fix" data-d="-1" aria-label="Lower Minimum angle">−</button>
+          <span class="sv g"><input id="cap-fix" type="number" min="10" max="120" step="5" inputmode="numeric"><small>°</small></span>
+          <button class="sb" data-cap="fix" data-d="1" aria-label="Raise Minimum angle">+</button>
+        </div>
+      </div>
+      <div class="hbox">
+        <label class="label" for="cap-mg">Margin</label>
+        <div class="step">
+          <button class="sb" data-cap="mg" data-d="-1" aria-label="Lower Margin">−</button>
+          <span class="sv g"><input id="cap-mg" type="number" min="0" max="30" step="1" inputmode="numeric"><small>°</small></span>
+          <button class="sb" data-cap="mg" data-d="1" aria-label="Raise Margin">+</button>
+        </div>
+      </div>
+      <div class="hbox">
+        <label class="label" for="cap-pk">Min force threshold</label>
+        <div class="step">
+          <button class="sb" data-cap="pk" data-d="-1" aria-label="Lower Min force threshold">−</button>
+          <span class="sv g"><input id="cap-pk" type="number" min="5" max="2000" step="5" inputmode="numeric"><small>g/read</small></span>
+          <button class="sb" data-cap="pk" data-d="1" aria-label="Raise Min force threshold">+</button>
+        </div>
+      </div>
+      <div class="hbox" hidden>
+        <label class="label" for="cap-rc">Recovery</label>
+        <div class="step">
+          <button class="sb" data-cap="rc" data-d="-1" aria-label="Lower Recovery">−</button>
+          <span class="sv g"><input id="cap-rc" type="number" min="5" max="95" step="5" inputmode="numeric"><small>%</small></span>
+          <button class="sb" data-cap="rc" data-d="1" aria-label="Raise Recovery">+</button>
+        </div>
+      </div>
+      <div class="hbox" hidden>
+        <label class="label" for="cap-wn">Window</label>
+        <div class="step">
+          <button class="sb" data-cap="wn" data-d="-1" aria-label="Lower Window">−</button>
+          <span class="sv g"><input id="cap-wn" type="number" min="50" max="2000" step="50" inputmode="numeric"><small>ms</small></span>
+          <button class="sb" data-cap="wn" data-d="1" aria-label="Raise Window">+</button>
+        </div>
+      </div>
+      <div class="hbox" id="cap-mabox">
+        <label class="label" for="cap-ma">Maximum angle</label>
+        <div class="step">
+          <button class="sb" data-cap="ma" data-d="-1" aria-label="Lower Maximum angle">−</button>
+          <span class="sv g"><input id="cap-ma" type="number" min="10" max="140" step="5" inputmode="numeric"><small>°</small></span>
+          <button class="sb" data-cap="ma" data-d="1" aria-label="Raise Maximum angle">+</button>
+        </div>
+      </div>
+      <div class="hbox" id="cap-slbox">
+        <label class="label" for="cap-sl">Start layer</label>
+        <div class="step">
+          <button class="sb" data-cap="sl" data-d="-1" aria-label="Lower Start layer">−</button>
+          <span class="sv g"><input id="cap-sl" type="number" min="1" max="100000" step="1" inputmode="numeric"><small>layer</small></span>
+          <button class="sb" data-cap="sl" data-d="1" aria-label="Raise Start layer">+</button>
+        </div>
+      </div>
+        </div>
+        <div class="cx tnote qnote" id="capnote" hidden>
+          <b style="font-weight:500">What it does.</b> After the exposure the tilt pulls the layer off the film: the force on the plate falls while the pull builds and then jumps back up when the layer separates. Dynamic Tilt Travel watches the change of the force between two consecutive readings (Delta = previous reading − this reading, in grams per reading): positive while the pull builds, negative when the layer separates, positive again when that recovery is over. That last switch to positive is the trigger, and the tilt stops shortly after it, so it does not travel the whole angle on every layer. The return then starts from the real stop angle. If the Delta never turns positive again after the dip the release goes on, up to the Maximum angle. It works with Peel Force Moderator on or off.
+          <ul style="margin: 6px 0 0 18px; padding: 0">
+            <li><b style="font-weight:500">Minimum angle</b> · the lowest angle the tilt stops at: a separation seen earlier still stops here at the earliest, and a layer without a clear pull (the Delta never reaches the Min force threshold) stops exactly here. Higher = the tilt travels further on every layer. (One value: before 2026-11-17 this was split into a Fixed and a Minimum angle.)</li>
+            <li><b style="font-weight:500">Margin</b> · degrees added to the angle where the separation was seen, before the tilt stops. Higher = the tilt stops later (more safety, less saving).</li>
+            <li><b style="font-weight:500">Maximum angle</b> · a limit for EVERY release, also with Dynamic Tilt Travel off and before its Start layer: the tilt never travels further than this (100° instead of 140°, for example). With Dynamic Tilt Travel on, a pull that has not recovered by then (slow resin suction, no clear separation) is stopped here, and an early stop is limited to it. 140° = no limit (the whole release as the printer would do). Never below the Minimum angle. Needs the new library (power cycle).</li>
+            <li><b style="font-weight:500">Start layer</b> · the first layer where Dynamic Tilt Travel acts (1 = from the start). Before it every release runs the whole angle as the printer would do without it (only the Maximum angle still limits it).</li>
+            <li><b style="font-weight:500">Min force threshold</b> · the Delta peak (g per reading: how fast the force falls between two readings, a reading is about 20 ms) that a pull must reach to be waited on. If the Delta never rises above this value there is no real pull and no separation to wait for: the lift stop is triggered at once, at the Minimum angle, without waiting for the trigger. Above it, the trigger (the first positive Delta after the dip) decides. Higher = more layers count as having no pull. Lower = even a small pull is waited on, with more risk of reacting to noise.</li>
+          </ul>
+        </div>
+        <div class="cx tfoot">
+          <div class="sub" id="capres"></div>
+          <div class="fbtns"><button class="btn primary" id="capapply">Apply</button></div>
+        </div>
+      
+  </section>
+
 
   <section class="card" id="zmcard" hidden>
     <div class="cal-head">
@@ -1404,7 +1582,7 @@
       <span><b style="color: var(--cblue)">blue</b> stage 2 speed °/s</span>
       <span><b style="color: var(--ink)">white</b> stage angle</span>
     </div>
-    <div class="cx tnote qnote" hidden>The arrows show movement direction. Dynamic lift chooses the release switch angle automatically; its drawn position is illustrative. Angles are those of the tilting motor, not the vat. 0° = vat flat; angle off = one stage.</div>
+    <div class="cx tnote qnote" hidden>The arrows show movement direction. Peel Force Moderator chooses the release switch angle automatically; its drawn position is illustrative. Angles are those of the tilting motor, not the vat. 0° = vat flat; angle off = one stage.</div>
     <div class="cx tnote"><b style="color: var(--warn); font-weight: 500">Advice:</b> keep the stage angle equal to or above 60°. Smaller angles are possible (10–120°) but not recommended.</div>
     <div class="cx tfoot">
       <div class="desc" style="margin-top: 0">Steps of 2 · speeds 10–144 °/s · angles 10–120°<br><span id="tres"></span></div>
@@ -1465,13 +1643,14 @@
     <div class="hbar">
       <label><input type="checkbox" id="hall" aria-label="Select all logs"><span id="hsel">0 selected</span></label>
       <span class="sp"></span>
+      <label class="hopt" title="Also download the release trace (force and tilt angle of each release) of every ticked log that has one"><input type="checkbox" id="hrt" checked><span>with release trace</span></label>
       <button class="btn primary" id="hdl" disabled>Download</button>
       <button class="btn danger" id="htldel" disabled title="Delete only the time-lapses of the selected jobs; the logs stay">Delete timelapse</button>
       <button class="btn danger" id="hdel" disabled>Delete</button>
     </div>
     <ul class="flist hlist" id="hlist"></ul>
     <button class="btn hmore" id="hmore" hidden>Show more</button>
-    <div class="desc">One row per print the logger recorded, with the print file's thumbnail while that file is still on the printer. Download starts one download per ticked log (the browser may ask once to allow several). The running job cannot be ticked, its log can be downloaded so far. Jobs without a date were recorded while the printer clock was not set.</div>
+    <div class="desc">One row per print the logger recorded, with the print file's thumbnail while that file is still on the printer. Download starts one download per ticked log, plus one for its release trace when "with release trace" is ticked (the browser may ask once to allow several). The release trace is the force and the tilt angle of every gauge reading of each release (the trace icon on a row downloads just that one). The running job cannot be ticked, its log can be downloaded so far. Jobs without a date were recorded while the printer clock was not set.</div>
   </section>
 
   <section class="card" id="slowcard" hidden>
@@ -1877,7 +2056,7 @@ function render() {
   const Wt = wait();
   $("tare").disabled = !Wt;
   $("tare").className = "btn" + (Wt && Wt.wt ? " primary" : "");
-  $("dwopen").classList.toggle("primary", !!(Wt && Wt.dw));               // Dynamic wait / Dynamic lift on = the button is green
+  $("dwopen").classList.toggle("primary", !!(Wt && Wt.dw));               // Dynamic wait / Peel Force Moderator on = the button is green
   $("dlopen").classList.toggle("primary", !!(L && L.dl && L.dl.on));
   $("tare").setAttribute("aria-pressed", !!(Wt && Wt.wt));
   if (L) {
@@ -1892,6 +2071,7 @@ function render() {
   sysRender();
   tiltRender();
   dlRender();
+  capRender();
   xmRender();
   zmRender();
   wtRender();
@@ -1917,7 +2097,7 @@ themeRead();
 let STG_ON = (() => { try { return localStorage.getItem("sgStages") === "1"; } catch (e) { return false; } })();
 const STAGES = [["Lift", "st0", "LIFT"], ["Retract", "st1", "RETRACT"], ["Wait before exposure", "st2", "WAIT"],
                 ["Exposure", "st3", "EXPOSURE"], ["Wait after exposure", "st4", "REST"]];
-const STAGE_OF = {lift: 0, drop: 1, settle: 1, layer: 2, exposure: 3, rest: 4};
+const STAGE_OF = {lift: 0, drop: 1, settle: 1, layer: 2, wait: 2, exposure: 3, rest: 4};   // "wait" = the job phase since ("layer" before)
 function drawChart() {
   const cv = $("chart"), box = $("chartbox"), dpr = window.devicePixelRatio || 1;
   const W = box.clientWidth, H = box.clientHeight;
@@ -2200,13 +2380,13 @@ async function authPoll() {
 // Draft edits (dial steps, number boxes) and the controls that only open a card stay usable. Not covered: the app's own
 // print control, file delete and upload (SDCP on :3030).
 const WRITE_SEL = ["#tare", "#auto", "label:has(#auto)", "#heatapply", "#dwapply", "#dwm2", "#dwn", "#dwg2", "#dww2", "#dwng", "#uapply", "#setsave", "#setrestore", "#setdef",
-  "#dlon", "label:has(#dlon)", "#dlapply", "#dlreset", "#xmminus", "#xmplus", "#xmgo", '[data-xm]:not([data-xm="c"])', "#exapply", "#exrevert", "#exsw", "#rpsw", "label:has(#rpsw)", "#rpsave", "#rpnew", "#rpdel", "#rpadd", "#rpcancel", "label:has(#exsw)", "#mxsw", "label:has(#mxsw)", "#mxfrom", "#mxfromm", "#mxfromp", "#jlsw", "label:has(#jlsw)", "#mxstate", "#qmap input", "#qmap button", "#dwstate", "#hstate", "#gsstate", "#dlstate", "#exstate", "#fxstate", "#tcstate",
+  "#dlon", "label:has(#dlon)", "#dlapply", "#dlreset", "#capon", "label:has(#capon)", "#capapply", "#xmminus", "#xmplus", "#xmgo", '[data-xm]:not([data-xm="c"])', "#exapply", "#exrevert", "#exsw", "#rpsw", "label:has(#rpsw)", "#rpsave", "#rpnew", "#rpdel", "#rpadd", "#rpcancel", "label:has(#exsw)", "#mxsw", "label:has(#mxsw)", "#mxfrom", "#mxfromm", "#mxfromp", "#jlsw", "label:has(#jlsw)", "#mxstate", "#qmap input", "#qmap button", "#dwstate", "#hstate", "#gsstate", "#dlstate", "#exstate", "#fxstate", "#tcstate",
   "#fxsw", "#fxoff", "#fxon", "#slapply", "#tapply", "#tcon", "label:has(#tcon)", "#gsapply", "#gssearch", "#slbeep", "label:has(#slbeep)", "#slbtest",
   "#slsave", "#sldel", "#hdel", "#htldel", "#mapply", "#calopen", "#calapply", "#logall", "#pwchange", "#stockrestore",
   "#plist button[data-pa]", "#mbaks button[data-restore]", "#mbaks button[data-delbak]", "#tlsw", "#featlist [data-sw]", "#featlist [data-note]", "#featlist label.fnote"].join(",");
 // The cards made for writing are greyed as a whole while logged out, except their graphs (canvas / svg role="img"): a block of the card
 // that holds no graph is greyed, the graph and the path to it stay. The other controls (Force card, Features list) are greyed one by one.
-const WRITE_CARDS = "#xmcard, #wtcard, #excard, #rpcard, #mxcard, #fxcard, #heatcard, #dwcard, #gscard, #dlcard, #tiltcard, #slsetcard, #slowcard, #setcard, #machcard";
+const WRITE_CARDS = "#xmcard, #wtcard, #excard, #rpcard, #mxcard, #fxcard, #heatcard, #dwcard, #gscard, #dlcard, #ttcard, #tiltcard, #slsetcard, #slowcard, #setcard, #machcard";
 const GFX = 'canvas, svg[role="img"]', GREY = "opacity: .45; filter: grayscale(.8);";
 document.head.insertAdjacentHTML("beforeend", `<style>
   body.out :is(${WRITE_SEL}):not(:is(${WRITE_CARDS}) *) { opacity: .45; cursor: default; }
@@ -2586,7 +2766,7 @@ function setRows(x) {
     .concat(x.tcs !== undefined && x.tcs !== null ? [["Custom tilt speeds", onoff(x.tcs)]] : [])
     .concat(x.sen !== undefined && x.sen !== null ? [["Slow layers", onoff(x.sen)]] : [])
     .concat(x.jl !== undefined && x.jl !== null ? [["Job logging", onoff(x.jl)]] : [])
-    .concat(x.dl ? [["Dynamic lift", `${onoff(x.dl[0])} · ${x.dl[1]} g · ${x.dl[2]} g · −${x.dl[3]} % / +${x.dl[4]} %`]] : []);
+    .concat(x.dl ? [["Peel Force Moderator", `${onoff(x.dl[0])} · ${x.dl[1]} g · ${x.dl[2]} g · −${x.dl[3]} % / +${x.dl[4]} %`]] : []);
 }
 function setNow() {
   const W = wait(), H = heat();
@@ -2616,8 +2796,8 @@ async function setDo(what, title, body, ok, danger, done) {
   if (!await ask({title, body, ok, danger})) return;
   try { await cmd("settings " + what); toast(done); } catch (e) { toast("Settings: " + e.message, true); }
 }
-// fully collapsible cards (Dynamic wait, Dynamic lift, Tilt speed, Files): a Hide / Show button in the header folds everything below it, like the Settings card
-for (const id of ["dwcard", "dlcard", "tiltcard", "filescard", "devcard", "forcecard"]) {
+// fully collapsible cards (Dynamic wait, Peel Force Moderator, Tilt speed, Files): a Hide / Show button in the header folds everything below it, like the Settings card
+for (const id of ["dwcard", "dlcard", "ttcard", "tiltcard", "filescard", "devcard", "forcecard"]) {
   const card = $(id), host = card.querySelector(".hbtns, .fbtns"); if (!host) continue;
   const b = document.createElement("button"); b.type = "button"; b.className = "foldbtn"; b.textContent = "Hide";
   b.setAttribute("aria-expanded", "true"); b.setAttribute("aria-controls", id);
@@ -2910,7 +3090,7 @@ function tmPanel(key) {
 }
 // one dial: D[ia] stage angle, D[i1] / D[i2] stage 1 / 2 speed; attr = the pills' data-* name
 function dialSvg(D, ia, i1, i2, ret, blk, attr, auto, bigArrow = false) {
-  const a = auto ? 50 : D[ia], what = ret ? "Return" : "Release";     // auto: Dynamic lift decides the switch (drawn two-stage, no fixed angle)
+  const a = auto ? 50 : D[ia], what = ret ? "Return" : "Release";     // auto: Peel Force Moderator decides the switch (drawn two-stage, no fixed angle)
   const p0 = tPt(0), pa = tPt(a), p140 = tPt(140), two = a > 0;
   const ar = bigArrow ? (ret ? bigArrowAt(2.3, -1, 15, 16.5) : bigArrowAt(135.9, 1, 13.5, 14.9)) : null;
   const pEnd = ar ? tPt(ar.end) : ret ? tPt(6) : p140;                       // where the arc stops (the arrowhead base)
@@ -2952,7 +3132,7 @@ function tiltRender() {
   if (!TL.dirty || !TL.d) TL.d = now.slice();
   const D = TL.d, fix = !!(T.on && T.inst), dlOn = !!(L.dl && L.dl.on);
   $("tcon").checked = !!T.cust;
-  $("tcnote").textContent = T.cust ? "· on: the values below are used" : dlOn ? "· off, but Dynamic lift is on: the values below are used" : "· off: the stock speeds are used";
+  $("tcnote").textContent = T.cust ? "· on: the values below are used" : dlOn ? "· off, but Peel Force Moderator is on: the values below are used" : "· off: the stock speeds are used";
   $("tN").textContent = D[0];
   card.querySelectorAll(".dtag").forEach(e => e.textContent = e.dataset.n === "lo" ? `N < ${D[0]}` : `N ≥ ${D[0]}`);
   for (const k of Object.keys(TDIAL)) {
@@ -2995,7 +3175,7 @@ $("tiltcard").addEventListener("click", e => {
   tStep(+b.dataset.f, +b.dataset.d);
 });
 
-// ---------- Dynamic lift (sgtilt.c / sgdl.c): "dynlift ON LIMIT LOWER SLOWER FASTER" | "dynlift reset" ----------
+// ---------- Peel Force Moderator (sgtilt.c / sgdl.c): "dynlift ON LIMIT LOWER SLOWER FASTER" | "dynlift reset" ----------
 const DLS = {d: null, dirty: false, busy: false, html: "", open: false};
 const DLB = {lim: [100, 20000, 100], low: [50, 19999, 50], sl: [1, 90, 5], fa: [1, 100, 1], st: [1, 100000, 1]};
 const dlClamp = (k, v) => Math.max(DLB[k][0], Math.min(DLB[k][1], Math.round(v)));
@@ -3022,16 +3202,19 @@ function dlChart(D) {
   if (!h.length) svg += `<text x="240" y="38" fill="var(--muted)" font-size="12" text-anchor="middle">No layers yet this job</text>`;
   return svg + `<text x="484" y="82" fill="var(--ink2)" font-size="10">°/s</text></svg>`;
 }
+// a change made during a print is queued by the printer and written in the next wait after the retract: L.dl.pd = [on, limit, lower, slower, faster, start]; the card shows the queued values
+const dlEff = D => D && D.pd ? {...D, on: D.pd[0], lim: D.pd[1], low: D.pd[2], sl: D.pd[3], fa: D.pd[4], st: D.pd[5]} : D;
 function dlRender(fix) {
   const D = L && L.dl, box = $("dlcard");
   $("dlopen").hidden = !D;
   if (!D) { if (DLS.open) dlOpen(false); return; }
   if (!DLS.open) return;
-  if (!DLS.dirty || !DLS.d) DLS.d = {lim: D.lim, low: D.low, sl: D.sl, fa: D.fa, st: D.st};
+  const E = dlEff(D);
+  if (!DLS.dirty || !DLS.d) DLS.d = {lim: E.lim, low: E.low, sl: E.sl, fa: E.fa, st: E.st};
   $("dlsthbox").hidden = D.st === undefined;                     // older library: no start layer yet (power cycle)
   const d = DLS.d, busy = DLS.busy || TL.busy;
   for (const k of ["lim", "low", "sl", "fa", "st"]) if (d[k] !== undefined && document.activeElement !== $("dl-" + k)) $("dl-" + k).value = d[k];
-  $("dlon").checked = !!D.on; $("dlon").disabled = busy || (!D.on && !D.fix);
+  $("dlon").checked = !!E.on; $("dlon").disabled = busy || (!E.on && !D.fix);
   const red = D.on && D.mode === 1, rising = D.on && !red && D.f < 0.999;
   $("dlpill").hidden = !D.on;                                   // the ON / OFF text of the card says the rest
   $("dlpill").textContent = !D.on ? "OFF" : red ? "REDUCING" : rising ? "RAISING" : "AT SET SPEED";
@@ -3053,7 +3236,7 @@ function dlRender(fix) {
         (sp[1] <= next ? `<br><span style="color:var(--warn)">The stage 2 speed set in the dials is not above the start speed: there is nothing faster to switch to.</span>` : "") : "") + `</div>`;
     if (DLS.html !== html) { st.innerHTML = html; DLS.html = html; }
   }
-  $("dlres").textContent = !D.fix && !D.on ? "Needs the two-stage fix (sglog/TILT2)" : DLS.dirty ? (d.low >= d.lim ? "The lower level must be below the limit" : "Changed, not applied") : "";
+  $("dlres").textContent = !D.fix && !D.on ? "Needs the two-stage fix (sglog/TILT2)" : DLS.dirty ? (d.low >= d.lim ? "The lower level must be below the limit" : "Changed, not applied") : D.pd ? "Queued: written in the next layer wait" : "";
 }
 $("dlcard").addEventListener("click", e => {
   const b = e.target.closest("button[data-dl]"); if (!b || b.disabled || !DLS.d) return;
@@ -3065,25 +3248,117 @@ for (const k of ["lim", "low", "sl", "fa", "st"]) $("dl-" + k).addEventListener(
 });
 async function dlSend(line, done) {
   DLS.busy = true; tiltRender();
-  try { await cmd(line); toast(done); return true; } catch (e) { toast("Dynamic lift: " + e.message, true); return false; }
+  try { await cmd(line); toast(done); return true; } catch (e) { toast("Peel Force Moderator: " + e.message, true); return false; }
   finally { DLS.busy = false; tiltRender(); }
 }
 $("dlon").addEventListener("change", async () => {
   const D = L && L.dl; if (!D) return;
   const want = $("dlon").checked;
-  if (!await dlSend(dlLine(want, D), "Dynamic lift " + (want ? "on: the next release uses it" : "off"))) $("dlon").checked = !want;
+  if (!await dlSend(dlLine(want, dlEff(D)), "Peel Force Moderator " + (want ? "on" : "off") + ": written in the next layer wait (at once when idle)")) $("dlon").checked = !want;
 });
 $("dlapply").addEventListener("click", async () => {
   const D = L && L.dl, d = DLS.d; if (!D || !d) return;
-  if (d.low >= d.lim) return toast("Dynamic lift: the lower level must be below the limit", true);
-  if (await dlSend(dlLine(D.on, d), "Dynamic lift values saved on the printer")) DLS.dirty = false;
+  if (d.low >= d.lim) return toast("Peel Force Moderator: the lower level must be below the limit", true);
+  if (await dlSend(dlLine(dlEff(D).on, d), "Peel Force Moderator values saved: written in the next layer wait (at once when idle)")) DLS.dirty = false;
 });
 $("dlreset").addEventListener("click", () => dlSend("dynlift reset", "Start speed back to the set speed"));
 function dlOpen(open) {
-  if (open && !(L && L.dl)) return toast("Dynamic lift is not available (an older library)", true);
+  if (open && !(L && L.dl)) return toast("Peel Force Moderator is not available (an older library)", true);
   DLS.open = open; $("dlcard").hidden = !open; $("dlopen").setAttribute("aria-expanded", open);
   if (open) { DLS.d = null; DLS.dirty = false; DLS.html = ""; dlRender(); }
 }
+
+// ---------- Dynamic Tilt Travel (was "Release cap"; sgtilt.c / sgdl.c cap_*): "cap ON FIXED MARGIN MINPEAK RECOV% WINDOW"; live.json "cap" ----------
+// on the Peel Force Moderator card: toggle + five values + Apply; the last release's result. The cap only acts while Peel Force Moderator is off.
+const CAPS = {d: null, dirty: false, busy: false, html: "", chart: ""};
+const CAPB = {fix: [10, 120, 5], mg: [0, 30, 1], pk: [5, 2000, 5], rc: [5, 95, 5], wn: [50, 2000, 50], sl: [1, 100000, 1], ma: [10, 140, 5]};
+const capClamp = (k, v) => Math.max(CAPB[k][0], Math.min(CAPB[k][1], Math.round(v)));
+const capLine = (on, d) => `cap ${on ? 1 : 0} ${d.fix} ${d.mg} ${d.pk} ${d.rc} ${d.wn}` + (d.mn !== undefined ? ` ${d.fix}` + (d.sl !== undefined ? ` ${d.sl}` + (d.ma !== undefined ? ` ${Math.max(d.ma, d.fix)}` : "") : "") : "");   // ONE variable "Minimum angle": the library gets it as fixed AND minimum angle; an older library has no minimum angle
+// a change made during a print is queued by the printer (L.cap.cpend, L.cap.pcfg = [fixed, margin, minpeak, recovery, window, minimum angle, on]) and written in the next wait after the retract
+const capOn = C => C.cpend ? !!C.pcfg[6] : !!C.on;
+const capEff = C => capCfg(C.cpend ? {cfg: [...C.pcfg.slice(0, 6), ...C.pcfg.slice(7).filter((_, i) => i < 2)]} : C);
+const capCfg = C => ({fix: Math.round(C.cfg[0]), mg: Math.round(C.cfg[1]), pk: Math.round(C.cfg[2]), rc: Math.round(C.cfg[3]), wn: Math.round(C.cfg[4]), mn: C.cfg.length > 5 ? Math.round(C.cfg[5]) : undefined, sl: C.cfg.length > 6 ? Math.round(C.cfg[6]) : undefined, ma: C.cfg.length > 7 ? Math.round(C.cfg[7]) : undefined});
+// the chart shows the current print only: the library keeps the last 14 releases across prints, so the page drops the ones of the previous print =
+// everything before the last layer-number drop, and, from the start of a new job until its first release comes in, all of them (same newest entry as at the job start, or a layer above the running one)
+function capHist(C) {
+  let h = C.h || [], i = h.length - 1;
+  while (i > 0 && h[i - 1][0] < h[i][0]) i--;
+  h = h.slice(Math.max(i, 0));
+  const jb = L && L.job, sig = h.length ? JSON.stringify(h[h.length - 1]) : "";
+  if (jb && jb.active) {
+    if (CAPS.js !== jb.start) { CAPS.oldsig = CAPS.js === undefined ? "" : sig; CAPS.js = jb.start; }   // first look after a page load: only the layer rule (a reload must not hide the running print)
+    if (h.length && (sig === CAPS.oldsig || h[h.length - 1][0] > (jb.layer || 0) + 1)) h = [];
+  }
+  return h;
+}
+function capChart(C) {
+  // one bar per release = the tilt angle where it ended (green = stopped early by Dynamic Tilt Travel, grey = the whole release); blue dot = the angle where the peel (separation) was detected;
+  // dashed line = the Minimum angle (one variable since ). C.h = [[layer, end deg, detection deg (-1 none), peak g, stopped 0|1] x14, newest last]
+  const h = C.h, fx = C.cfg[0], mn = C.cfg.length > 5 ? C.cfg[5] : fx;
+  const ymax = Math.max(30, fx * 1.4, ...h.map(e => e[1] * 1.08)), y = v => 60 - v / ymax * 52;
+  let svg = `<svg viewBox="0 0 520 100" role="img" aria-label="Tilt angle where each of the last releases ended and the angle where the peel was detected, against the minimum angle"><line x1="0" y1="60.5" x2="480" y2="60.5" stroke="var(--axis)"/>` +
+    `<line x1="0" y1="${y(fx).toFixed(1)}" x2="480" y2="${y(fx).toFixed(1)}" stroke="var(--orange)" stroke-opacity=".8" stroke-dasharray="4 4"/><text x="484" y="${(y(fx) + 4).toFixed(1)}" fill="var(--orange)" font-size="11">${fx}°</text>`;
+  if (mn < fx) svg += `<line x1="0" y1="${y(mn).toFixed(1)}" x2="480" y2="${y(mn).toFixed(1)}" stroke="var(--cyellow)" stroke-opacity=".8" stroke-dasharray="4 4"/><text x="484" y="${(y(mn) + 4).toFixed(1)}" fill="var(--cyellow)" font-size="11">${mn}°</text>`;
+  h.forEach((e, i) => { const x = 2 + (14 - h.length + i) * 34.3, c = x + 15.2;
+    svg += `<rect x="${x.toFixed(1)}" y="${y(e[1]).toFixed(1)}" width="30.3" height="${Math.max(1, 60 - y(e[1])).toFixed(1)}" fill="${e[4] ? "var(--cgreen)" : "var(--ink2)"}" fill-opacity="${e[4] ? 1 : .35}"><title>layer ${e[0]}: ${e[4] ? "stopped at" : "whole release,"} ${e[1]}°${e[2] >= 0 ? " · peel detected at " + e[2] + "°" : " · no peel detected"} · peak −${e[3]} g</title></rect>` +
+      (e[2] >= 0 ? `<circle cx="${c.toFixed(1)}" cy="${y(e[2]).toFixed(1)}" r="3.6" fill="var(--cblue)" stroke="var(--card)" stroke-width="1"/>` : "") +
+      `<text x="${c.toFixed(1)}" y="${(y(e[1]) - 3).toFixed(1)}" fill="var(--ink2)" font-size="9" text-anchor="middle">${Math.round(e[1])}</text>` +
+      `<text x="${c.toFixed(1)}" y="76" fill="var(--muted)" font-size="9" text-anchor="middle">${e[0]}</text>`; });
+  if (!h.length) svg += `<text x="240" y="38" fill="var(--muted)" font-size="12" text-anchor="middle">No layers yet this job</text>`;
+  return svg + `<text x="484" y="76" fill="var(--muted)" font-size="9">layer</text></svg>`;
+}
+function capRender() {
+  const C = L && L.cap, tt = $("ttcard");
+  tt.hidden = !C;
+  if (!C) return;
+  if (!CAPS.dirty || !CAPS.d) CAPS.d = capEff(C);
+  const d = CAPS.d, busy = CAPS.busy || TL.busy;
+  for (const k of Object.keys(CAPB)) if (d[k] !== undefined && document.activeElement !== $("cap-" + k)) $("cap-" + k).value = d[k];
+  $("cap-mabox").hidden = d.ma === undefined; $("cap-slbox").hidden = d.sl === undefined;                                   // older library: no start layer (power cycle)
+  const on = capOn(C);
+  $("capon").checked = on; $("capon").disabled = busy || !!C.dis;
+  $("capstate").textContent = C.dis ? "Disabled (sgcap_disable)" : (!on ? "Off" : "On") + (C.cpend ? " · change queued for the next layer wait" : "");
+  $("cappill").textContent = on ? "ON" : "OFF"; $("cappill").className = "dlpill" + (on ? " on" : "");
+  tt.querySelectorAll("button[data-cap]").forEach(b => b.disabled = busy);
+  const eff = capEff(C), changed = Object.keys(CAPB).some(k => d[k] !== undefined && d[k] !== eff[k]);   // Apply fades unless a value differs from the one the printer has (also after a change was reverted by hand)
+  $("capapply").disabled = busy || !changed;
+  const n = C.stop + C.go, l = C.last, st = $("capstat");
+  const ch = $("capchart"); ch.hidden = !C.h;                                  // older library: no history yet (power cycle)
+  if (C.h) {
+    const Cv = {...C, h: capHist(C)};
+    const chtml = `<div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 12px"><span class="label">Tilt stop angle and peel detection, last ${Cv.h.length || 14} layers</span>` +
+      `<span class="dlleg"><span><i style="background:var(--cgreen)"></i>stopped early</span><span><i style="background:var(--ink2);opacity:.45"></i>whole release</span><span><i style="background:var(--cblue);border-radius:50%"></i>peel detected</span></span></div><div style="margin-top:6px">${capChart(Cv)}</div>`;
+    if (CAPS.chart !== chtml) { ch.innerHTML = chtml; CAPS.chart = chtml; }
+  }
+  const html = n ? `<div style="font-size:14px;line-height:1.5">Layer ${l[0]} · peak <b style="font-weight:500">−${l[3]} g</b> · ` +
+      (l[1] >= 0 ? `stopped at <b style="font-weight:500">${l[1]}°</b>` + (l[2] >= 0 ? ` (separation seen at ${l[2]}°)` : ` (peak under ${C.cfg[2]} g: the minimum angle)`) : `no stop: the separation was not seen, the whole release`) +
+      `<br><span class="sub">Since the library started: ${C.stop} releases stopped early · ${C.go} went on</span></div>` : `<div class="sub">No release measured since the library started</div>`;
+  if (CAPS.html !== html) { st.innerHTML = html; CAPS.html = html; }
+  $("capres").textContent = CAPS.dirty ? "Changed, not applied" : C.cpend ? "Queued: written in the next layer wait" : "";
+}
+$("ttcard").addEventListener("click", e => {
+  const b = e.target.closest("button[data-cap]"); if (!b || b.disabled || !CAPS.d) return;
+  const k = b.dataset.cap; CAPS.d[k] = capClamp(k, CAPS.d[k] + (+b.dataset.d) * CAPB[k][2]); CAPS.dirty = true; capRender();
+});
+for (const k of Object.keys(CAPB)) $("cap-" + k).addEventListener("change", () => {
+  const v = parseFloat($("cap-" + k).value); if (!CAPS.d) return;
+  CAPS.d[k] = capClamp(k, isNaN(v) ? CAPS.d[k] : v); CAPS.dirty = true; capRender();
+});
+async function capSend(line, done) {
+  CAPS.busy = true; capRender();
+  try { await cmd(line); toast(done); return true; } catch (e) { toast("Dynamic Tilt Travel: " + e.message, true); return false; }
+  finally { CAPS.busy = false; capRender(); }
+}
+$("capon").addEventListener("change", async () => {
+  const C = L && L.cap; if (!C) return;
+  const want = $("capon").checked;
+  if (!await capSend(capLine(want, CAPS.dirty && CAPS.d ? CAPS.d : capEff(C)), "Dynamic Tilt Travel " + (want ? "on" : "off") + ": written in the next layer wait (at once when idle)")) $("capon").checked = !want;
+  else if (CAPS.dirty) CAPS.dirty = false;
+});
+$("capapply").addEventListener("click", async () => {
+  const C = L && L.cap, d = CAPS.d; if (!C || !d) return;
+  if (await capSend(capLine(capOn(C), d), "Dynamic Tilt Travel values saved: written in the next layer wait (at once when idle)")) CAPS.dirty = false;
+});
 $("dlopen").addEventListener("click", () => dlOpen(!DLS.open));
 $("dlclose").addEventListener("click", () => dlOpen(false));
 // ---------- Z monitor (sgzmon.c): live.json "zm" {now, n, max, ref, h: [[layer, z mm, step um | null] x14]}; read-only ----------
@@ -3855,16 +4130,16 @@ const WIDE = {mq: window.matchMedia("(min-width: 900px)"), active: false, cols: 
   WIDE.lay = lay;
   WIDE.cols = Array.from(lay.querySelectorAll(":scope > .col")).map(c => [c, Array.from(c.children)]);
   for (const [k, id] of [["za", "wza"], ["zb", "wzb"]]) { const d = document.createElement("div"); d.id = id; d.className = "wzone"; WIDE[k] = d; }
-  WIDE.top = document.createElement("div"); WIDE.top.id = "wtop";   // Dynamic wait + Dynamic lift, always shown, the same height
+  WIDE.top = document.createElement("div"); WIDE.top.id = "wtop";   // Dynamic wait + Peel Force Moderator, always shown, the same height
   WIDE.work = document.createElement("div"); WIDE.work.id = "wwork";
   WIDE.fc = document.createElement("div"); WIDE.fc.id = "wfc";         // Force card + Camera card (when the live view is on)
   WIDE.full = document.createElement("div"); WIDE.full.id = "wfull";   // the full-width cards (Tilt speed, Slow layers) under the half-width ones
   WIDE.tailParent = $("setcard").parentNode; WIDE.tailNext = $("devcard").nextSibling;   // Settings + Machine settings sit after .layout (outside the columns)
-  const ZT = ["dwcard", "dlcard"], ZW = ["xmcard", "zmcard", "wtcard", "fxcard", "heatcard", "gscard", "calcard", "excard", "mxcard", "tiltcard", "slsetcard"], ZS = ["setcard", "machcard", "devcard"];   // left column = everything else: Status, Files list, Job history, Slow layers list
+  const ZT = ["dwcard", "dlcard", "ttcard"], ZW = ["xmcard", "zmcard", "wtcard", "fxcard", "heatcard", "gscard", "calcard", "excard", "mxcard", "tiltcard", "slsetcard"], ZS = ["setcard", "machcard", "devcard"];   // left column = everything else: Status, Files list, Job history, Slow layers list
   WIDE.zoneOf = id => id === "forcecard" ? "f" : id === "camcard" ? "c" : ZT.includes(id) ? "t" : ZW.includes(id) ? "w" : ZS.includes(id) ? "s" : "a";
-  // a card opened from a button goes to the top of the work area, right after Dynamic wait + Dynamic lift (the one opened last first); the Tilt cards stay at the bottom
+  // a card opened from a button goes to the top of the work area, right after Dynamic wait + Peel Force Moderator (the one opened last first); the Tilt cards stay at the bottom
   const openObs = new MutationObserver(ms => { for (const m of ms) { const el = m.target;
-    if (!el.hidden && WIDE.active && el.parentNode === WIDE.work) WIDE.work.insertBefore(el, $("dlcard").nextSibling); } });   // after Dynamic wait + Dynamic lift, which stay first
+    if (!el.hidden && WIDE.active && el.parentNode === WIDE.work) WIDE.work.insertBefore(el, $("ttcard").nextSibling); } });   // after Dynamic wait + Peel Force Moderator + Dynamic Tilt Travel, which stay first
   for (const id of ZW) if (id !== "tiltcard" && id !== "slsetcard") openObs.observe($(id), {attributes: true, attributeFilter: ["hidden"]});
   // masonry: the row span of every card follows its height (4 px rows, 12 px gap under a card)
   const masSpan = el => {
@@ -3900,7 +4175,7 @@ function wideApply() {
       if (z === "f" || z === "c") continue; else if (z === "t") tops.push(k); else if (z === "w") WIDE.work.append(k); else WIDE.za.append(k);
     }
     WIDE.fc.append($("forcecard"), $("camcard")); WIDE.zb.insertBefore(WIDE.fc, WIDE.top);
-    WIDE.work.prepend(...tops);                      // Dynamic wait, Dynamic lift: the first two cards of the masonry
+    WIDE.work.prepend(...tops);                      // Dynamic wait, Peel Force Moderator: the first two cards of the masonry
     WIDE.work.append($("setcard"), $("machcard"), $("devcard"));   // half width too, packed under the Tilt speed / Slow layers cards
   } else {
     for (const [col, kids] of WIDE.cols) for (const k of kids) col.append(k);
@@ -4032,7 +4307,7 @@ function featRows() {
   }
   const tilt = [];
   const tcard = () => $("tiltcard").scrollIntoView({behavior: "smooth", block: "nearest"});
-  if (T && T.cv && !T.cnone) {       // custom speeds: ON = the values of the Tilt speed card (or Dynamic lift on), OFF = stock
+  if (T && T.cv && !T.cnone) {       // custom speeds: ON = the values of the Tilt speed card (or Peel Force Moderator on), OFF = stock
     const cv = T.cv;
     tilt.push({key: "tcs", name: "Tilt Custom Speed", on: !!T.cust, val: `N ${cv[0]} · ${cv[1]}/${cv[2]} · ${cv[3]}/${cv[4]} deg/s`, open: tcard,
       go: () => featSend("Tilt Custom Speed", ["tiltmode " + (T.cust ? 0 : 1)], "Tilt Custom Speed " + (T.cust ? "off: stock speeds" : "on"))});
@@ -4041,9 +4316,14 @@ function featRows() {
     val: `${(+W.grad).toFixed(2)} g over ${(+W.win).toFixed(1)} s · min ${(+W.min).toFixed(1)} s`, open: () => { waitOpen(true); $("dwcard").scrollIntoView({behavior: "smooth", block: "nearest"}); },
     go: () => featSend("Dynamic wait", [wl(W.dw ? 0 : 1, W.wh)], "Dynamic wait " + (W.dw ? "off" : "on"))});
   const DLv = L && L.dl;
-  if (DLv) tilt.push({key: "dl", name: "Dynamic lift", on: !!DLv.on, val: `${DLv.lim} g · ${DLv.low} g · −${DLv.sl} % / +${DLv.fa} %` + (DLv.st > 1 ? ` · from layer ${DLv.st}` : ""), open: () => { dlOpen(true); $("dlcard").scrollIntoView({behavior: "smooth", block: "nearest"}); },
+  if (DLv) tilt.push({key: "dl", name: "Peel Force Moderator", on: !!DLv.on, val: `${DLv.lim} g · ${DLv.low} g · −${DLv.sl} % / +${DLv.fa} %` + (DLv.st > 1 ? ` · from layer ${DLv.st}` : ""), open: () => { dlOpen(true); $("dlcard").scrollIntoView({behavior: "smooth", block: "nearest"}); },
     dis: !DLv.on && !DLv.fix ? "Needs the two-stage fix" : "",
-    go: () => featSend("Dynamic lift", [dlLine(!DLv.on, DLv)], "Dynamic lift " + (DLv.on ? "off" : "on"))});
+    go: () => { const E = dlEff(DLv); return featSend("Peel Force Moderator", [dlLine(!E.on, E)], "Peel Force Moderator " + (E.on ? "off" : "on")); }});
+  const CPv = L && L.cap;
+  if (CPv) tilt.push({key: "tt", name: "Dynamic Tilt Travel", on: !!CPv.on, val: `${CPv.cfg[0]}° · +${CPv.cfg[1]}° · ${CPv.cfg[2]} g · ${CPv.cfg[3]} % · ${CPv.cfg[4]} ms` + (CPv.cfg.length > 5 && CPv.cfg[5] < CPv.cfg[0] ? ` · min ${CPv.cfg[5]}°` : "") + (CPv.cfg.length > 6 && CPv.cfg[6] > 1 ? ` · from layer ${CPv.cfg[6]}` : "") + (CPv.cfg.length > 7 && CPv.cfg[7] < 140 ? ` · max ${CPv.cfg[7]}°` : ""),
+    open: () => $("ttcard").scrollIntoView({behavior: "smooth", block: "nearest"}),
+    dis: CPv.dis ? "Disabled (sgcap_disable)" : "",
+    go: () => featSend("Dynamic Tilt Travel", [capLine(!capOn(CPv), capEff(CPv))], "Dynamic Tilt Travel " + (capOn(CPv) ? "off" : "on"))});
   if (S) tilt.push({key: "slow", name: "Slow layers", on: !!S.en, idle: !S.file, open: () => slowOpen(S.file || null),
     val: S.err ? "layer list error" : !S.file ? "no print file yet" : S.nl ? `${S.file}: ${S.nl} layer${S.nl === 1 ? "" : "s"}` + (S.next ? ` · next ${S.next}` : "") : "no list for this file",
     note: S.beep !== undefined ? {label: "Beep before slow layers", on: !!S.beep, dis: S.en ? "" : "Switch slow layers on to change this",
@@ -4116,7 +4396,7 @@ $("featlist").addEventListener("click", e => {
 // a feature clicked in the Features card: the page scrolls to its card and the card takes the green of the "on" switches, fading out in
 // 10 s (CSS animation fselfade; class removed at its end); the card of a feature that is OFF is greyed instead (.fsoff, no fade). The open
 // handlers above run first: this listener sits on the parent.
-const FEAT_CARD = {pre: "heatcard", hp: "heatcard", tcs: "tiltcard", dw: "dwcard", dl: "dlcard", slow: "slowcard", mex: "excard", rpr: "rpcard", mxe: "mxcard", log: "histcard",
+const FEAT_CARD = {pre: "heatcard", hp: "heatcard", tcs: "tiltcard", dw: "dwcard", dl: "dlcard", tt: "ttcard", slow: "slowcard", mex: "excard", rpr: "rpcard", mxe: "mxcard", log: "histcard",
                    xmopen: "xmcard", zmopen: "zmcard", fxopen: "fxcard"}, FEAT_KEY = {};
 let FSEL = null;                                           // {id, key}: the card in focus is greyed because its feature is off
 function featFocus(id, key, off) {
@@ -4166,7 +4446,7 @@ function gsRender() {
   if (!GS.dirty) GS.d = {on: !!G.on, auto: !!G.auto, off: G.off};
   GS.d.on = !!G.on;                                              // the On / Off status line is the switch (no draft any more)
   const d = GS.d, st = ["", "SEARCHING", "FOUND", "MANUAL"][G.state] || "";
-  $("gsstate").textContent = !G.on ? "Off" : G.paused ? `Search paused (Dynamic lift on) · offset ${G.off} ms` : G.state === 1 ? `Searching ${Math.min(8, Math.ceil(G.pos / 2))} / 8` :
+  $("gsstate").textContent = !G.on ? "Off" : G.paused ? `Search paused (Peel Force Moderator on) · offset ${G.off} ms` : G.state === 1 ? `Searching ${Math.min(8, Math.ceil(G.pos / 2))} / 8` :
     G.state === 2 ? `Offset found: ${G.off} ms` : G.state === 3 ? `Manual offset: ${G.off} ms` : "On · waiting for a job";
   $("gsstate").className = "status" + (G.on ? " printing" : "");
   $("gssub").textContent = G.fix ? "Sync the release to the gauge reading · removes the beat in the peel peaks" : "Needs the two-stage fix (sglog/TILT2)";
@@ -4175,7 +4455,7 @@ function gsRender() {
   $("gsoff").disabled = d.auto; for (const b of document.querySelectorAll("#gscard [data-gs]")) b.disabled = d.auto;
   $("gspoll").textContent = G.poll ? G.poll.toFixed(1) + " ms" : "–";
   $("gscost").textContent = G.n ? `+${(G.avg / 1000).toFixed(2)} s` : "+0.1 s";
-  $("gsnote").textContent = G.paused ? "The automatic search is paused while Dynamic lift is on: Dynamic lift changes the start speed from layer to layer, and the search compares neighbouring layers. The offset stays in use (the releases are still held for the poll clock); the search runs again, once per job, when Dynamic lift is off." : G.state === 1 ? "Trying one offset per layer between reference layers (about 17 layers); the offset with the highest logged peel peak relative to its neighbours is kept." :
+  $("gsnote").textContent = G.paused ? "The automatic search is paused while Peel Force Moderator is on: Peel Force Moderator changes the start speed from layer to layer, and the search compares neighbouring layers. The offset stays in use (the releases are still held for the poll clock); the search runs again, once per job, when Peel Force Moderator is off." : G.state === 1 ? "Trying one offset per layer between reference layers (about 17 layers); the offset with the highest logged peel peak relative to its neighbours is kept." :
     "The release starts a fixed time after a gauge request, so every layer is read at the same instants after the start of the release. The logged peak stays lower than the true one, by the same amount on every layer.";
   $("gslive").innerHTML = G.on && G.n ? `Gauge poll <b>${G.poll.toFixed(1)} ms</b> · last release delayed <b>${G.delay} ms</b> (average ${G.avg} ms) · ${G.n} releases this job` : "";
   const r = G.ratio || [], mx = Math.max(0, ...r), show = G.state === 2 && mx > 0;
@@ -4742,6 +5022,8 @@ $("pstop").addEventListener("click", async () => {
 // ---------- print job history (job logs of the logger in sglog/) ----------
 const HIST = {rows: [], sel: new Set(), shown: 8};
 const ICON_FILM = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 12h4M17 12h4M3 8.5h4M17 8.5h4M3 15.5h4M17 15.5h4"/></svg>';
+const ICON_RT = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 20h18M3 20V4"/><path d="M5 8l3 9 3-6 3 3 4-8"/></svg>';   // release trace: force vs tilt angle
+const ICON_FV = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15l3-4 3 2 4-6"/><circle cx="17" cy="7" r="1.3" fill="currentColor"/></svg>';   // Force views (charts of one job), opens in a new window
 const HNAME = /^(?:(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})|boot\d+)_(.+)\.csv$/;
 // the job log name of a print file, as sglog.c makes it: every byte outside A-Z a-z 0-9 . - becomes "_" (no collapsing)
 const hStem = n => Array.from(new TextEncoder().encode(n.replace(/\.[^.]+$/, "")), c => /[A-Za-z0-9.-]/.test(String.fromCharCode(c)) ? String.fromCharCode(c) : "_").join("");
@@ -4755,10 +5037,12 @@ async function loadHistory() {
     const tlf = new Map(dir.filter(f => f.size > 0 && /\.h264$/.test(f.name)).map(f => [f.name, f.size]));
     const tld = new Map();                                   // timelapse files in the hidden folder on the files partition (name -> size)
     try { for (const f of await listDir(TLDIR)) if (f.size > 0 && /\.h264$/.test(f.name)) tld.set(f.name, f.size); } catch (e) { /* folder not there yet */ }
+    const rtd = new Map();                                   // release traces (sglog/reltrace/<same name as the job log>)
+    try { for (const f of await listDir(SGLOG + "reltrace/")) if (f.size > 0 && /\.csv$/.test(f.name)) rtd.set(f.name, f.size); } catch (e) { /* none yet */ }
     const old = new Map(HIST.rows.map(r => [r.name, r]));
     HIST.rows = all.map(f => {
       const m = f.name.match(HNAME), prev = old.get(f.name);
-      return {name: f.name, size: f.size, mtime: f.mtime, stem: m[7], tl: tld.get(f.name.replace(/\.csv$/, ".h264")) || tlf.get(f.name.replace(/\.csv$/, ".h264")) || 0, tlhid: tld.has(f.name.replace(/\.csv$/, ".h264")), meta: prev && prev.size === f.size ? prev.meta : undefined,
+      return {name: f.name, size: f.size, rt: rtd.get(f.name) || 0, mtime: f.mtime, stem: m[7], tl: tld.get(f.name.replace(/\.csv$/, ".h264")) || tlf.get(f.name.replace(/\.csv$/, ".h264")) || 0, tlhid: tld.has(f.name.replace(/\.csv$/, ".h264")), meta: prev && prev.size === f.size ? prev.meta : undefined,
         date: m[1] ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000 : 0};
     }).sort((a, b) => (!!a.date !== !!b.date) ? (a.date ? 1 : -1) : a.date ? b.date - a.date : b.mtime - a.mtime);
     for (const n of [...HIST.sel]) if (!HIST.rows.some(r => r.name === n)) HIST.sel.delete(n);
@@ -4782,7 +5066,7 @@ async function histMeta(r) {
 
 function renderHistory() {
   if ($("histcard").hidden) return;
-  const rows = HIST.rows, total = rows.reduce((a, r) => a + r.size, 0);
+  const rows = HIST.rows, total = rows.reduce((a, r) => a + r.size + (r.rt || 0), 0);
   const lg = L && L.sys && L.sys.fs ? L.sys.fs.find(x => x[0] === "logs") : null;
   $("hinfo").textContent = `${rows.length} job log${rows.length === 1 ? "" : "s"} · ${fmtSize(total)}` +
     (lg ? ` · ${fmtSize((lg[2] - lg[1]) * 1024)} free` : "") + " · newest first";
@@ -4791,7 +5075,7 @@ function renderHistory() {
     const pf = files.find(f => hStem(f.name) === r.stem), run = hRun(r), sel = HIST.sel.has(r.name);
     const nm = pf ? stemOf(pf.name) : r.stem.replace(/_/g, " ");
     if (r.meta === undefined && !run) histMeta(r);
-    const bits = [r.date ? hDate(r.date) : `<span class="hd warn">date unknown (printer clock was not set)</span>`, fmtSize(r.size)];
+    const bits = [r.date ? hDate(r.date) : `<span class="hd warn">date unknown (printer clock was not set)</span>`, fmtSize(r.size) + (r.rt ? ` + trace ${fmtSize(r.rt)}` : "")];
     if (run) bits.push(`recording${L.job.layer >= 0 ? ", layer " + (L.job.layer + 1) : ""}`);
     else if (r.meta) bits.push(`${r.meta.layers} layers`, fmtT(r.meta.secs * 1000));
     return `<li class="${sel ? "sel" : ""}${run ? " run" : ""}">
@@ -4799,11 +5083,11 @@ function renderHistory() {
       ${pf ? `<img class="th" loading="lazy" alt="" src="${thumbUrl(pf)}" onerror="this.className='th blank';this.removeAttribute('src')">` : `<div class="th blank"></div>`}
       <div style="min-width: 0"><div class="fn" title="${esc(r.name)}">${esc(nm)}${run ? '<span class="pill">printing</span>' : ""}</div>
         <div class="sub">${bits.join(" · ")}</div></div>
-      <div class="fa">${r.tl ? `<a class="ib" href="${(r.tlhid ? TLDIR : SGLOG) + encodeURIComponent(r.name.replace(/\.csv$/, ".h264"))}" download="${esc(r.name.replace(/\.csv$/, ".h264"))}" title="Download the timelapse (${fmtSize(r.tl)}, H.264: make the video on your PC with ffmpeg -framerate 30 -i FILE.h264 -c copy FILE.mp4)" aria-label="Download the timelapse of ${esc(nm)}">${ICON_FILM}</a>` : ""}<a class="ib" href="${SGLOG + encodeURIComponent(r.name)}" download="${esc(r.name)}" title="${run ? "Download what is recorded so far" : "Download this log (CSV)"}">${ICON.dl}</a></div></li>`;
+      <div class="fa">${r.tl ? `<a class="ib" href="${(r.tlhid ? TLDIR : SGLOG) + encodeURIComponent(r.name.replace(/\.csv$/, ".h264"))}" download="${esc(r.name.replace(/\.csv$/, ".h264"))}" title="Download the timelapse (${fmtSize(r.tl)}, H.264: make the video on your PC with ffmpeg -framerate 30 -i FILE.h264 -c copy FILE.mp4)" aria-label="Download the timelapse of ${esc(nm)}">${ICON_FILM}</a>` : ""}<a class="ib" href="/customer/mod/www/forceviews.html?job=${encodeURIComponent(r.name)}" data-fv="${esc(r.name)}" target="_blank" rel="noopener" title="Open the Force views of this job in a new window: force, peel and the trigger point per layer${r.rt ? "" : " (no release trace for this job: the release charts are missing)"}" aria-label="Open the Force views of ${esc(nm)} in a new window">${ICON_FV}</a>${r.rt ? `<a class="ib" href="${SGLOG + "reltrace/" + encodeURIComponent(r.name)}" download="${esc("reltrace_" + r.name)}" title="${run ? "Download the release trace recorded so far" : "Download the release trace"} (${fmtSize(r.rt)}: force and tilt angle of every gauge reading of each release, CSV)" aria-label="Download the release trace of ${esc(nm)}">${ICON_RT}</a>` : ""}<a class="ib" href="${SGLOG + encodeURIComponent(r.name)}" download="${esc(r.name)}" title="${run ? "Download what is recorded so far" : "Download this log (CSV)"}">${ICON.dl}</a></div></li>`;
   }).join("") : `<li class="empty">No job logs on the printer yet.</li>`;
   $("hmore").hidden = rows.length <= HIST.shown;
   $("hmore").textContent = `Show ${Math.min(8, rows.length - HIST.shown)} more`;
-  const n = HIST.sel.size, sz = rows.filter(r => HIST.sel.has(r.name)).reduce((a, r) => a + r.size, 0);
+  const n = HIST.sel.size, sz = rows.filter(r => HIST.sel.has(r.name)).reduce((a, r) => a + r.size + ($("hrt").checked ? r.rt || 0 : 0), 0);
   $("hsel").innerHTML = `<b style="font-weight: 500">${n} selected</b>` + (n ? ` <span class="sub">· ${fmtSize(sz)}</span>` : "");
   $("hdl").textContent = n ? `Download ${n}` : "Download"; $("hdl").disabled = !n;
   $("hdel").textContent = n ? `Delete ${n}` : "Delete"; $("hdel").disabled = !n;
@@ -4811,6 +5095,12 @@ function renderHistory() {
   $("htldel").textContent = ntl ? `Delete ${ntl} timelapse${ntl === 1 ? "" : "s"}` : "Delete timelapse"; $("htldel").disabled = !ntl;
   $("hall").checked = !!selectable.length && selectable.every(r => HIST.sel.has(r.name));
 }
+// the Force views open in a new browser window (own size), not in a tab of the dashboard; a blocked pop-up falls back to the link (new tab)
+$("hlist").addEventListener("click", e => {
+  const a = e.target.closest("a[data-fv]"); if (!a) return;
+  const w = window.open(a.href, "_blank", "popup=yes,width=1320,height=940,left=60,top=40,noopener");
+  if (w) e.preventDefault();
+});
 $("hlist").addEventListener("change", e => {
   const c = e.target.closest("input[data-n]"); if (!c) return;
   c.checked ? HIST.sel.add(c.dataset.n) : HIST.sel.delete(c.dataset.n); renderHistory();
@@ -4830,11 +5120,14 @@ $("hopen").addEventListener("click", () => hOpen($("histcard").hidden));
 $("hclose").addEventListener("click", () => hOpen(false));
 $("hdl").addEventListener("click", async () => {
   for (const r of HIST.rows.filter(r => HIST.sel.has(r.name))) {
-    const a = document.createElement("a"); a.href = SGLOG + encodeURIComponent(r.name); a.download = r.name;
-    document.body.appendChild(a); a.click(); a.remove();
+    const get = (href, name) => { const a = document.createElement("a"); a.href = href; a.download = name; document.body.appendChild(a); a.click(); a.remove(); };
+    get(SGLOG + encodeURIComponent(r.name), r.name);
     await new Promise(res => setTimeout(res, 400));
+    if ($("hrt").checked && r.rt) { get(SGLOG + "reltrace/" + encodeURIComponent(r.name), "reltrace_" + r.name); await new Promise(res => setTimeout(res, 400)); }
   }
 });
+try { $("hrt").checked = localStorage.getItem("sgHistRt") !== "0"; } catch (e) {}
+$("hrt").addEventListener("change", () => { try { localStorage.setItem("sgHistRt", $("hrt").checked ? "1" : "0"); } catch (e) {} renderHistory(); });
 $("htldel").addEventListener("click", async () => {
   const sel = HIST.rows.filter(r => HIST.sel.has(r.name) && r.tl && !hRun(r)); if (!sel.length) return;
   const list = sel.slice(0, 12).map(r => `<li>${esc(r.stem.replace(/_/g, " "))} · ${r.date ? hDate(r.date) : "date unknown"} · timelapse ${fmtSize(r.tl)}</li>`).join("") +
@@ -4853,7 +5146,7 @@ $("hdel").addEventListener("click", async () => {
   const list = sel.slice(0, 12).map(r => `<li>${esc(r.stem.replace(/_/g, " "))} · ${r.date ? hDate(r.date) : "date unknown"} · ${fmtSize(r.size)}${r.tl ? " + timelapse " + fmtSize(r.tl) : ""}</li>`).join("") +
     (sel.length > 12 ? `<li>… and ${sel.length - 12} more</li>` : "");
   if (!await ask({title: `Delete ${sel.length} job log${sel.length === 1 ? "" : "s"}?`,
-      body: `These logs${sel.some(r => r.tl) ? " and their time-lapses" : ""} will be deleted from the printer (${fmtSize(sel.reduce((a, r) => a + r.size + (r.tl || 0), 0))} freed in total). This cannot be undone. The print files are not touched.<ul style="margin: 8px 0 0; padding-left: 18px">${list}</ul>`,
+      body: `These logs${sel.some(r => r.rt) ? ", their release traces" : ""}${sel.some(r => r.tl) ? " and their time-lapses" : ""} will be deleted from the printer (${fmtSize(sel.reduce((a, r) => a + r.size + (r.rt || 0) + (r.tl || 0), 0))} freed in total). This cannot be undone. The print files are not touched.<ul style="margin: 8px 0 0; padding-left: 18px">${list}</ul>`,
       ok: `Delete ${sel.length} log${sel.length === 1 ? "" : "s"}`, danger: true})) return;
   try {
     const r = await helper("/api/logdel", sel.map(x => x.name).join("\n"));
@@ -4887,9 +5180,178 @@ const MTN = {A: "return speed 1", B: "return speed 2", C: "release speed 1", D: 
 const mtName = l => { const i = MTILT.indexOf(l); return `Tilt ${i < 6 ? "first N layers" : "after N layers"}: ${MTN["ABCDEF"[i % 6]]} (${"EFXY".includes(l) ? "°" : "°/s"})`; };
 const mtValid = (l, v) => v === Math.round(v) && ("EFXY".includes(l) ? (v === 0 || (v >= 10 && v <= 120 && v % 2 === 0)) : (v >= 10 && v <= 144 && v % 2 === 0));
 const MS = {file: "", parsed: null, rows: [], sel: new Set(), all: false, saved: null, busy: false};
+// every other M5000 setting of the app (generic engine, libsgtap sgmach.c "mg" / "msave"): key "I201_B" = gcode I number, axis token if any, letter
+// MACHTAB begin (generated by tools/make_mach_table.py: key, i = integer / f = float, careful group, description)
+const MGEN = [
+["I0_A0_B","f",1,"Z-axis travel (mm)"],
+["I0_A0_C","f",1,"Z-axis motor maximum speed (mm/s)"],
+["I0_A0_D","f",1,"Distance per step of Z-axis motor (mm/step)"],
+["I0_A0_E","i",1,"Z-axis motor direction"],
+["I0_A0_F","i",1,"Z-axis limit mode"],
+["I0_A0_P","f",1,"Z-axis first-stage homing speed (mm/s)"],
+["I0_A0_R","f",1,"Z-axis second-stage homing speed (mm/s)"],
+["I0_A0_S","i",1,"Z-axis homing direction"],
+["I0_A0_T","f",1,"Z-axis reverse movement distance before homing (mm)"],
+["I0_A0_X","f",1,"Z-axis reverse movement distance after the limit is triggered for the first time during homing (mm)"],
+["I0_A0_Y","f",1,"Z-axis zero position"],
+["I0_A0_Z","i",1,"Z zero and limit position setting"],
+["I0_A1_B","f",1,"X-axis total release angle (deg)"],
+["I0_A1_C","f",1,"X-axis motor maximum speed (deg/s)"],
+["I0_A1_D","f",1,"Angle per step of X-axis motor (deg/step)"],
+["I0_A1_E","i",1,"X-axis motor direction"],
+["I0_A1_F","i",1,"X-axis limit mode"],
+["I0_A1_P","f",1,"X-axis first-stage homing speed (deg/s)"],
+["I0_A1_R","f",1,"X-axis second-stage homing speed (deg/s)"],
+["I0_A1_S","i",1,"X-axis homing direction"],
+["I0_A1_T","f",1,"X-axis reverse rotation angle before homing (deg)"],
+["I0_A1_X","f",1,"X-axis reverse rotation angle after the limit is triggered for the first time during homing (deg)"],
+["I0_A1_Y","f",1,"X-axis zero position"],
+["I0_A1_Z","i",1,"X zero and limit position setting"],
+["I1_A","f",1,"Lift speed after printing is completed (mm/s)"],
+["I1_B","f",1,"Relative lift distance after printing is completed (mm)"],
+["I1_C","i",1,"Lift mode after printing is completed"],
+["I1_D","f",1,"Lift speed when printing is paused (mm/s)"],
+["I1_E","f",1,"Relative lift distance after printing is paused (mm)"],
+["I1_F","i",1,"Lift mode when printing is paused"],
+["I1_P","f",1,"Relative lift distance after printing is stopped (mm)"],
+["I1_R","i",1,"Lift mode when printing is stopped"],
+["I1_S","f",1,"Lift speed when printing is stopped (mm/s)"],
+["I1_T","f",1,"Manual control speed (mm/s)"],
+["I2_B","i",1,"Light-source fan frequency"],
+["I2_C","i",1,"Light-source frequency"],
+["I2_D","i",1,"Lighting lamp frequency"],
+["I2_E","i",1,"Buzzer frequency"],
+["I3_B","i",1,"Light-source fan mode"],
+["I3_C","i",1,"Light-source mode"],
+["I4_B","i",1,"Light-source fan PWM (0-255)"],
+["I4_C","i",1,"Light-source PWM (0-255)"],
+["I4_D","i",1,"Lighting lamp PWM (0-255)"],
+["I4_E","i",1,"Buzzer volume (0-100)"],
+["I4_P","i",1,"Time to enter gray screen saver (min)"],
+["I4_R","i",1,"Estimated resin value disable 0: disabled 1: not disabled"],
+["I4_S","i",1,"Time to enter screen saver (s)"],
+["I4_T","f",1,"Maximum vat volume (ml)"],
+["I4_X","f",1,"Maximum abnormal line during actual resin detection stage (mm)"],
+["I4_Y","f",1,"Minimum abnormal line during actual resin detection stage (mm)"],
+["I5_A0_B","i",1,"Z-axis minimum-limit polarity"],
+["I5_A0_C","i",1,"Z-axis maximum-limit polarity"],
+["I5_A0_D","f",1,"Z-axis acceleration (mm/s^2)"],
+["I5_A0_E","f",1,"Z-axis initial speed (mm/s)"],
+["I5_A1_B","i",1,"X-axis minimum-limit polarity"],
+["I5_A1_C","i",1,"X-axis maximum-limit polarity"],
+["I6_A","i",1,"X-axis motor current while stationary (0-31) : (N+1)/32 * 2.5 (A)"],
+["I6_B","i",1,"X-axis motor running current (0-31) : (N+1)/32 * 2.5 (A)"],
+["I6_C","f",1,"X-axis acceleration (deg/s^2)"],
+["I6_D","f",1,"X-axis deceleration (deg/s^2)"],
+["I6_E","f",1,"X-axis initial speed (deg/s)"],
+["I6_F","i",1,"Z-axis motor current while stationary (0-31) : (N+1)/32 * 1.915 (A)"],
+["I6_P","i",1,"X-axis current change step value (1-31)"],
+["I6_R","i",1,"X-axis time interval for each current change (ms)"],
+["I6_S","i",1,"Z-axis motor running current (0-31) : (N+1)/32 * 1.915 (A)"],
+["I7_A","i",1,"Upper temperature protection limit (deg C)"],
+["I7_B","i",1,"Disable temperature detection 0: disabled 1: not disabled"],
+["I7_C","i",1,"Disable vat temperature detection 0: disabled 1: not disabled"],
+["I7_D","i",1,"Upper vat-temperature protection limit (deg C)"],
+["I7_E","i",1,"Resin target temperature (degrees Celsius) (integer)"],
+["I7_F","i",1,"Preheat target temperature (degrees Celsius) (integer)"],
+["I7_P","i",1,"Vat heating single-cycle time limit, ntsingle heating-cycle timeout (MIN) (integer)"],
+["I7_R","i",1,"Vat heating temperature action difference, allowed positive temperature error (degrees Celsius) (integer)"],
+["I7_S","i",1,"Maximum preheating duration (MIN) (integer)"],
+["I7_T","i",1,"Vat heating temperature action difference, allowed negative temperature error (degrees Celsius) (integer)"],
+["I7_X","f",1,"Temperature compensation value 1-10 (degrees Celsius) (floating point)"],
+["I7_Y","f",1,"Temperature compensation value 10-20 (degrees Celsius) (floating point)"],
+["I7_Z","f",1,"Temperature compensation value 20+ (degrees Celsius) (floating point)"],
+["I8_A","i",1,"Maximum factory-mode temperature sensor value (deg C)"],
+["I8_B","i",1,"Minimum factory-mode temperature sensor value (deg C)"],
+["I200_A","f",0,"X-axis first N layers, first-stage return-to-level speed <high speed> (deg/s)"],
+["I200_B","f",0,"X-axis first N layers, second-stage return-to-level speed <low speed> (deg/s)"],
+["I200_C","f",0,"X-axis first N layers, first-stage release speed <low speed> (deg/s)"],
+["I200_D","f",0,"X-axis first N layers, second-stage release speed <high speed> (deg/s)"],
+["I200_E","f",0,"X-axis first N layers, second-stage return-to-level angle (deg)"],
+["I200_F","f",0,"X-axis first N layers, first-stage release angle (deg)"],
+["I200_P","f",0,"X-axis after N layers, second-stage return-to-level speed <low speed> (deg/s)"],
+["I200_R","f",0,"X-axis after N layers, first-stage release speed <low speed> (deg/s)"],
+["I200_S","f",0,"X-axis after N layers, first-stage return-to-level speed <high speed> (deg/s)"],
+["I200_T","f",0,"X-axis after N layers, second-stage release speed <high speed> (deg/s)"],
+["I200_X","f",0,"X-axis after N layers, second-stage return-to-level angle (deg)"],
+["I200_Y","f",0,"X-axis after N layers, first-stage release angle (deg)"],
+["I201_A","i",0,"X-axis return-to-level mode (0: limit mode 1: fixed angle)"],
+["I201_B","i",0,"Rotational release mode, 0: two motors move synchronously 1: X-axis motor reaches position first, then Z-axis "],
+["I201_C","f",0,"X-axis manual control speed (deg/s)"],
+["I201_D","f",0,"X-axis maximum zero position"],
+["I201_E","i",0,"X-axis N-layer value"],
+["I202_A","f",0,"Local first N layers, stationary time T after return stroke (seconds) (0 follows sliced file)"],
+["I203_B","f",0,"Strain-gauge calibration movement speed (mm/s)"],
+["I203_C","i",0,"Maximum strain-gauge calibration time (ms)"],
+["I203_D","i",0,"Strain-gauge stationary-state determination time (ms)"],
+["I203_E","i",0,"Strain-gauge stationary-state determination threshold"],
+["I204_A","f",1,"Resin detection start position (mm)"],
+["I204_B","f",1,"Resin detection end position (mm)"],
+["I204_C","f",1,"Resin detection step value (mm)"],
+["I204_D","f",1,"Resin detection movement speed (mm/s)"],
+["I204_E","i",1,"Resin detection trigger threshold"],
+["I204_P","f",1,"Vat height (mm)"],
+["I204_R","f",1,"Resin detection estimated-volume compensation value (ml)."],
+["I204_S","f",1,"Vat width (mm)"],
+["I205_A","f",1,"Auto-leveling start position (mm); a value greater than 1mm is recommended so that the downward probing for le"],
+["I205_B","f",1,"Auto-leveling end position (mm); a setting of -1mm is recommended, as an excessive value could damage the scre"],
+["I205_C","f",1,"Auto-leveling step size (mm); recommended: 0.05mm. Too small a value extends leveling time; too large a value "],
+["I205_D","f",1,"Auto-leveling movement speed (mm/s); high speeds are not recommended."],
+["I205_E","i",1,"Auto-leveling threshold; normally greater than 0. The influence of the resin itself is already accounted for w"],
+["I206_C","i",1,"Foreign-object detection trigger threshold"],
+["I206_D","i",1,"Resin detection probe switch"],
+["I206_E","i",1,"Number of resin detection probes"],
+["I206_F","i",1,"Minimum resin detection probe threshold"],
+["I206_S","i",1,"Maximum resin detection probe threshold"],
+["I208_A","i",0,"AI camera detection switch, 0, off, 1, on"],
+["I208_B","f",0,"AI camera detection position"],
+["I209_A","i",0,"Time-lapse photography switch, 0, off, 1, on"],
+["I209_B","f",0,"Model height threshold below which time-lapse photography is not performed"],
+["I209_C","f",0,"Model height at which time-lapse photography starts"],
+["I209_D","i",0,"Time-lapse photography layer interval"],
+["I209_E","i",0,"Whether manual Z homing moves to the zero position"],
+["I209_F","i",0,"Whether manual X homing moves to the zero position"],
+["I209_P","i",0,"Time interval between time-lapse fast-shooting frames (ms)"],
+["I209_S","i",0,"Time-lapse fast-shooting time (real time, unit: ms)"],
+["I210_A","f",0,"S2-X-axis first N layers, first-stage return-to-level speed <high speed> (deg/s)"],
+["I210_B","f",0,"S2-X-axis first N layers, second-stage return-to-level speed <low speed> (deg/s)"],
+["I210_C","f",0,"S2-X-axis first N layers, first-stage release speed <low speed> (deg/s)"],
+["I210_D","f",0,"S2-X-axis first N layers, second-stage release speed <high speed> (deg/s)"],
+["I210_E","f",0,"S2-X-axis first N layers, second-stage return-to-level angle (deg)"],
+["I210_F","f",0,"S2-X-axis first N layers, first-stage release angle (deg)"],
+["I210_P","f",0,"S2-X-axis after N layers, second-stage return-to-level speed <low speed> (deg/s)"],
+["I210_R","f",0,"S2-X-axis after N layers, first-stage release speed <low speed> (deg/s)"],
+["I210_S","f",0,"S2-X-axis after N layers, first-stage return-to-level speed <high speed> (deg/s)"],
+["I210_T","f",0,"S2-X-axis after N layers, second-stage release speed <high speed> (deg/s)"],
+["I210_X","f",0,"S2-X-axis after N layers, second-stage return-to-level angle (deg)"],
+["I210_Y","f",0,"S2-X-axis after N layers, first-stage release angle (deg)"],
+["I211_A","i",0,"S2-X-axis return-to-level mode (0: limit mode 1: fixed angle)"],
+["I211_B","i",0,"S2-rotational release mode, 0: two motors move synchronously 1: X-axis motor reaches position first, then Z-ax"],
+["I211_E","i",0,"S2-X-axis N-layer value"],
+["I212_A","i",0,"Slow mode for first N layers, X-axis movement time (ms)"],
+["I212_B","i",0,"Slow mode after N layers, X-axis movement time (ms)"],
+["I212_C","i",0,"Fast mode for first N layers, X-axis movement time (ms)"],
+["I212_D","i",0,"Fast mode after N layers, X-axis movement time (ms)"],
+["I212_E","i",0,"Estimated print-time compensation (ms), can be negative"],
+["I215_A","i",1,"Vat heating wait time (ms): release <(this parameter)|(heating)|(this parameter)>"],
+["I215_B","f",1,"Vat heating X-axis motor movement position"],
+["I215_C","f",1,"Vat heating X-axis motor movement speed"],
+["I215_D","i",1,"Vat heating X-axis motor interval time (ms)"],
+["I215_E","f",1,"Vat heating Z-axis motor movement position (upper)"],
+["I215_F","f",1,"Vat heating Z-axis motor movement speed"],
+["I215_X","i",1,"Vat heating Z-axis motor interval time (ms)"],
+["I215_Y","i",1,"Vat heating stirring mode (0: X-axis, 1: Z-axis)"],
+["I215_Z","f",1,"Vat heating Z-axis motor movement position (lower)"]
+];
+// MACHTAB end
+const MGI = new Map(MGEN.map((x, i) => [x[0], i]));
+const mgKey = (g, ax, l) => `I${g}_${ax !== undefined ? "A" + ax + "_" : ""}${l}`;
+const mgLive = () => L && Array.isArray(L.mall) && L.mall.length === MGEN.length && L.mach && L.mach.ok ? L.mall : null;
+const mgSame = (a, b) => a === b || Math.abs(a - b) <= 1e-4 * Math.abs(a) + 1e-9;
+const mgFmt = x => x === null || x === undefined ? "–" : String(+(+x).toPrecision(7));
 
 function msParse(text) {
-  const o = {lines: 0, save: false, set: {}, tilt: {}, n: null, ignored: 0, errors: []};
+  const o = {lines: 0, save: false, set: {}, tilt: {}, gen: {}, n: null, ignored: 0, errors: []};
   text.split(/\r?\n/).forEach((raw, i) => {
     const s = raw.replace(/;.*$/, "").trim();
     if (!s) return;
@@ -4903,7 +5365,11 @@ function msParse(text) {
       else o.set[d.key] = v;
     } else if (g === "200" && ax === undefined && MTILT.includes(l)) o.tilt[l] = v;
     else if (g === "201" && l === "E" && ax === undefined) o.n = v;
-    else o.ignored++;
+    else if (MGI.has(mgKey(g, ax, l))) {
+      const k = mgKey(g, ax, l), e = MGEN[MGI.get(k)];
+      if (e[1] === "i" && v !== Math.round(v)) o.errors.push(`line ${i + 1}: ${k.replace(/_/g, " ")} ${vs} must be a whole number (nothing is written)`);
+      else o.gen[k] = v;
+    } else o.ignored++;
   });
   return o;
 }
@@ -4925,6 +5391,12 @@ function msRows() {
     const now = lv ? lv[d.key] : sv[d.key], v = P.set[d.key];
     rows.push({id: d.key, kind: "set", d, name: d.name, code: d.code, note: d.note, now, saved: sv[d.key], v,
       changed: v !== now || v !== sv[d.key], tag: lv ? "now" : "restart"});
+  }
+  const ml = mgLive();
+  for (const k of Object.keys(P.gen)) {
+    const e = MGEN[MGI.get(k)], now = ml ? ml[MGI.get(k)] : null, v = P.gen[k];
+    rows.push({id: "g:" + k, kind: "gen", key: k, name: e[3], code: k.replace(/_/g, " "), now, v, careful: !!e[2], bad: !ml,
+      changed: ml ? !mgSame(now, v) : false, note: ml ? (e[2] ? "careful: axis / limit / current / temperature group" : "") : "needs the new library (power cycle)", tag: "saved + now"});
   }
   const tl = L && L.tilt && L.tilt.prof && L.tilt.inst ? L.tilt : null;
   for (const l of MTILT) if (l in P.tilt) {
@@ -4948,7 +5420,8 @@ function msRender() {
   const chk = [];
   if (P.errors.length) chk.push(...P.errors.map(e => `<div class="er">${esc(e)}</div>`));
   else chk.push(`<div class="ok">✓ ${P.lines} M5000 lines read${P.save ? ", M5999 I0 (save) found" : ", no M5999 I0 line"}, all values inside the allowed ranges</div>`);
-  chk.push(`<div>${supported} lines match settings this page can write; ${P.ignored} other lines are not supported yet and are ignored.</div>`);
+  chk.push(`<div>${supported} lines match settings of the printer; ${P.ignored} other line${P.ignored === 1 ? " is" : "s are"} not known and ignored.</div>`);
+  if (rows.some(r => r.kind === "gen") && !mgLive()) chk.push(`<div class="er">Settings outside the original list need the new library (power cycle) before they can be applied.</div>`);
   if (!msLive()) chk.push(`<div class="er">The live settings of the running printer are not available (older logger or switched off): changes apply after a restart.</div>`);
   $("mchk").innerHTML = chk.join("");
   const show = MS.all ? rows : ch;
@@ -4956,11 +5429,11 @@ function msRender() {
   $("mall").textContent = MS.all ? "Show only changes" : `Show ${supported - ch.length} unchanged line${supported - ch.length === 1 ? "" : "s"}`;
   $("mall").hidden = supported === ch.length && !MS.all;
   $("mtbl").innerHTML = `<div class="mrow head"><span></span><span>Setting</span><span class="nv">Now</span><span></span><span>File</span><span style="text-align: center">Applies</span></div>` +
-    show.map(r => `<div class="mrow${r.bad ? " bad" : ""}">
+    show.map(r => `<div class="mrow${r.bad ? " bad" : ""}${r.careful ? " careful" : ""}">
       <input type="checkbox" data-m="${esc(r.id)}" ${MS.sel.has(r.id) ? "checked" : ""} ${r.bad || !r.changed || P.errors.length ? "disabled" : ""} aria-label="Apply ${esc(r.code)}">
       <div class="nm"><div style="font-weight: 500">${esc(r.name)}</div><div class="cd">${esc(r.code)}${r.note ? " · " + esc(r.note) : ""}</div></div>
-      <div class="nv">${r.now === null || r.now === undefined ? "–" : r.now}${r.kind === "set" && r.saved !== r.now ? `<div class="cd">saved ${r.saved}</div>` : ""}</div>
-      <div class="ar">→</div><div class="fv">${r.v}</div>
+      <div class="nv">${r.kind === "gen" ? mgFmt(r.now) : r.now === null || r.now === undefined ? "–" : r.now}${r.kind === "set" && r.saved !== r.now ? `<div class="cd">saved ${r.saved}</div>` : ""}</div>
+      <div class="ar">→</div><div class="fv">${r.kind === "gen" ? mgFmt(r.v) : r.v}</div>
       <span class="mtag${r.tag === "now" ? "" : " rs"}">${r.tag}</span></div>`).join("");
   $("mtiltnote").hidden = !rows.some(r => r.kind === "tilt" && r.changed);
   const n = [...MS.sel].filter(id => rows.some(r => r.id === id && r.changed && !r.bad)).length;
@@ -4992,11 +5465,16 @@ $("machopen").addEventListener("click", () => msOpen($("machcard").hidden));
 $("mclose").addEventListener("click", () => msOpen(false));
 $("mcancel").addEventListener("click", () => { MS.parsed = null; MS.sel = new Set(); $("mname").textContent = "No file chosen"; msRender(); $("mchk").innerHTML = ""; });
 
-// the current values as a machine .gcode (only the lines this page can write) for editing and re-uploading
+// the current values as a machine .gcode (all the printer's settings when the new library is loaded) for editing and re-uploading
 $("mdl").addEventListener("click", async () => {
   try {
     const sv = await msSaved(), lv = msLive(), tl = L && L.tilt && L.tilt.prof ? L.tilt : null, out = [];
     for (const d of MSET) out.push(`M5000 I${d.g} ${d.l}${lv ? lv[d.key] : sv[d.key]}\t;${d.name}`);
+    const ml = mgLive(), done = new Set(MSET.map(d => `I${d.g}_${d.l}`));
+    if (ml) for (let i = 0; i < MGEN.length; i++) {
+      const k = MGEN[i][0], m = k.match(/^I(\d+)_(?:A(\d+)_)?([A-Z])$/); if (!m || done.has(k) || (m[1] === "200" && !m[2]) || (m[1] === "201" && m[3] === "E")) continue;
+      out.push(`M5000 I${m[1]} ${m[2] !== undefined ? "A" + m[2] + " " : ""}${m[3]}${mgFmt(ml[i])}\t;${MGEN[i][3]}`);
+    }
     if (tl) { for (const l of MTILT) out.push(`M5000 I200 ${l}${tl.prof[MTILT.indexOf(l)].toFixed(6)}\t;${mtName(l)}`); out.push(`M5000 I201 E${tl.n}\t;Tilt N`); }
     out.push("M5999 I0\t;Save machine parameters");
     const a = document.createElement("a");
@@ -5008,9 +5486,13 @@ $("mdl").addEventListener("click", async () => {
 $("mapply").addEventListener("click", async () => {
   const rows = MS.rows.filter(r => MS.sel.has(r.id) && r.changed && !r.bad); if (!rows.length || MS.busy) return;
   MS.busy = true; msRender();
-  const res = [], live = $("mlive").checked, setRows = rows.filter(r => r.kind === "set"), tiltRows = rows.filter(r => r.kind === "tilt");
+  const res = [], setRows = rows.filter(r => r.kind === "set"), tiltRows = rows.filter(r => r.kind === "tilt"), genRows = rows.filter(r => r.kind === "gen");
+  const live = $("mlive").checked || genRows.length > 0;                  // the app's saver writes the whole live struct: the listed rows must be live too
   const label = MS.file.replace(/\.[^.]*$/, "").replace(/[^A-Za-z0-9_-]+/g, "_").slice(0, 30) || "manual";
   try {
+    if (genRows.some(r => r.careful) && !await ask({title: "Apply careful settings?", ok: "Apply", danger: true,
+        body: `These rows change axis, limit, current, temperature or light settings. A wrong value can make the printer move or behave wrongly. The saved settings are backed up first, and the backup can be restored from this card.<ul style="margin: 8px 0 0; padding-left: 18px">${genRows.filter(r => r.careful).map(r => `<li><b style="font-weight:500">${esc(r.code)}</b> ${esc(r.name)}: ${mgFmt(r.now)} → ${mgFmt(r.v)}</li>`).join("")}</ul>`,
+        checks: ["I checked these values"]})) { MS.busy = false; msRender(); return; }
     // 1. tilt profile through the Tilt card's command (live now, saved by the app itself)
     if (tiltRows.length) {
       const tl = L && L.tilt && L.tilt.inst ? L.tilt : null; if (!tl) throw new Error("the Tilt card is not available");
@@ -5028,6 +5510,13 @@ $("mapply").addEventListener("click", async () => {
         for (const x of setRows) if (x.now !== x.v) { await cmd(`mset ${x.id} ${x.now} ${x.v}`); ok++; }
         if (ok) res.push(`${ok} applied to the running printer`);
       } else if (!live) res.push("running printer not changed (switch off)");
+    }
+    // 4. every other setting: backup of the saved file, live struct (one value at a time, only if it is still the value shown), then the app's own saver
+    if (genRows.length) {
+      if (!setRows.length) { const b = await helper("/api/machine/backup", label); res.push(`backup ${b.backup}`); }
+      for (const x of genRows) await cmd(`mg ${x.key} ${x.now} ${x.v}`);
+      await cmd("msave");
+      res.push(`${genRows.length} setting${genRows.length === 1 ? "" : "s"} applied and saved by the printer (some are only read at start-up: power cycle if needed)`);
     }
     $("mres").innerHTML = `<div class="mchk ok"><div class="ok">✓ ${esc(res.join(" · "))}</div></div>`;
   } catch (e) {
@@ -5121,6 +5610,7 @@ const CXD = {
              dis: () => { const G = gsync(); return !G || GS.busy || (!G.fix && !G.on); }},
   mxcard:   {fn: [() => !!(L && L.mx && L.mx.on)], status: "mxstate", own: true, tog: () => $("mxsw").click(), dis: () => $("mxsw").disabled},
   dlcard:   {fn: [() => !!(L && L.dl && L.dl.on)], graph: "#dlstat", status: "dlstate", tog: () => $("dlon").click(), dis: () => $("dlon").disabled},
+  ttcard:   {fn: [() => !!(L && L.cap && L.cap.on)], graph: "#capchart", status: "capstate", own: true, tog: () => $("capon").click(), dis: () => $("capon").disabled},
   excard:   {fn: [() => { const E = L && L.expo; return !!(E && (E.bon || E.non)); }], graph: "#exchart", status: "exstate", tog: () => $("exsw").click(), dis: () => $("exsw").disabled},
   // the status line (Pre-heating / Heating during print / On / Off, own text) is one switch for both functions: on = off for both in one command,
   // off = Heating during print on (never a pre-heat or a plate move by accident)
@@ -5179,9 +5669,11 @@ setInterval(() => { const J = L && L.job, sw = $("jlsw"); sw.disabled = !J || J.
 $("jlsw").addEventListener("click", e => { e.preventDefault(); const J = L && L.job; if (!J || J.log === undefined) return;
   featSend("Job logging", ["joblog " + (J.log ? 0 : 1)], "Job logging " + (J.log ? "off" : "on")); });
 $("exsw").addEventListener("click", e => { e.preventDefault(); const r = featRows().flatMap(x => x.rows).find(x => x.key === "mex"); if (r && !r.dis) r.go(); });
-// Dynamic wait and Dynamic lift: shown as soon as the logger data has them (the old open / close buttons are hidden)
+// Dynamic wait and Peel Force Moderator: shown as soon as the logger data has them (the old open / close buttons are hidden)
 function dwdlOpen() { try { if (!DW.open && wait()) waitOpen(true); if (!DLS.open && L && L.dl) dlOpen(true); } catch (e) {} }
-setInterval(() => { dwdlOpen(); cxTick(); }, 500); dwdlOpen(); cxTick();
+// changes made during a print wait in the printer (L.cq of them) and are written in the next wait after the retract (Dynamic wait: outside the wait)
+function cqShow() { const n = (L && L.cq) || 0; $("cqnote").hidden = !n; if (n) $("cqtxt").textContent = n + (n === 1 ? " change is" : " changes are") + " waiting for the right moment of the print and will be written there"; }
+setInterval(() => { dwdlOpen(); cxTick(); cqShow(); }, 500); dwdlOpen(); cxTick();
 
 // ---------- theme: dark (default) / light; the header button, kept in this browser (localStorage sgtheme) ----------
 const ICON_SUN = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
@@ -5193,7 +5685,25 @@ function themeSet(light, save) {
   b.innerHTML = light ? ICON_MOON : ICON_SUN; b.title = t; b.setAttribute("aria-label", t);
   themeRead(); try { drawChart(); } catch (e) {}      // the canvas does not follow the CSS by itself
 }
-$("themebtn").addEventListener("click", () => themeSet(document.documentElement.dataset.theme !== "light", true));
+// colour palettes (SGPAL in the head; 9 Coolors palettes + Stellar Admin Pro (bootstrapdash.com)): the picker next to the light / dark button; every palette has a bright and a dark
+// variant (tinted backgrounds), the sun / moon button switches the variant inside the palette; the choice is kept in this browser (sgpalette, sgtheme)
+function palFill() {
+  $("palsel").innerHTML = `<option value="default">Default</option>` + SGPAL.list.map(p => `<option value="${p.k}">${esc(p.n)}</option>`).join("");
+  $("palsel").value = SGPAL.cur;
+}
+function palChange(k) {
+  const light = document.documentElement.dataset.theme === "light";
+  SGPAL.apply(k, light ? "light" : "dark");
+  if (k === "default") { let l = false; try { l = localStorage.getItem("sgtheme") === "light"; } catch (e) {} themeSet(l, false); }
+  else themeSet(light, false);
+}
+$("palsel").addEventListener("change", () => palChange($("palsel").value));
+$("themebtn").addEventListener("click", () => {
+  const light = document.documentElement.dataset.theme !== "light";
+  if (SGPAL.cur !== "default") SGPAL.apply(SGPAL.cur, light ? "light" : "dark");
+  themeSet(light, true);
+});
+palFill();
 themeSet(document.documentElement.dataset.theme === "light", false);
 </script>
 </body>

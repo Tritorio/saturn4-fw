@@ -26,7 +26,7 @@
 #define AUTO_IDLE_US  10000000u
 #define AUTO_SD_G     1.0
 #define AUTO_MAX_G    25.0
-#define LIVE_N        20              /* readings per live.json, ~4 s at 5 Hz */
+#define LIVE_N        60              /* readings per live.json: ~1.5 s at ~40 Hz (was 20 = 4 s at 5 Hz; 20 = 0.49 s dropped readings between two 0.5 s page polls) */
 
 /* sgwait.c, #included after this file */
 static void sgwait_init(void);
@@ -41,8 +41,12 @@ static int sgwait_wt(void);
 /* sgtilt.c, #included after sgwait.c */
 static void sgtilt_init(void);
 static void sgtilt_tick(int reload);
+static int cfg_safe_now(void);                 /* sgtilt.c: nothing can be reading the tilt / exposure settings (no print, or the wait after the retract) */
+static int cfg_safe_nowait(void);              /* sgtilt.c: the Dynamic wait is not running (no print, or a print outside the wait) */
 static int sgtilt_json(char *buf, size_t len);
 static int sgexpo_json(char *buf, size_t len);
+static int sgzl_json(char *buf, size_t len);
+static void sgzl_cmd(const char *c, char *res, size_t len);
 static int sgzmon_json(char *buf, size_t len);
 static void sgexpo_cmd(const char *c, char *res, size_t len);
 static void sgexpo_resin_cmd(const char *c, char *res, size_t len);
@@ -65,7 +69,10 @@ static void sgtilt_gsync_get(int *on, int *au, int *off);
 static void sgtilt_dl_cmd(const char *c, char *res, size_t len);
 static void sgtilt_mode_cmd(const char *c, char *res, size_t len);
 static void sgtilt_xmove_cmd(const char *c, char *res, size_t len);
+static void sgtilt_cap_cmd(const char *c, char *res, size_t len);
+static void sgtilt_captest_cmd(const char *c, char *res, size_t len);
 static void sgwtest_cmd(const char *c, char *res, size_t len);
+static void sgztest_cmd(const char *c, char *res, size_t len);
 static int sgwtest_json(char *buf, size_t len);
 static int sgtilt_tc_get(double v[13], int *on);
 static void sgtilt_tc_set(const double v[13], int on);
@@ -87,6 +94,9 @@ static int u_apply(int i, int p, char *res, size_t len);
 /* sgmach.c */
 static void sgmach_cmd(const char *c, char *res, size_t len);
 static int sgmach_json(char *buf, size_t len);
+static int sgmall_json(char *buf, size_t len);
+static void sgmg_cmd(const char *c, char *res, size_t len);
+static void sgmsave_cmd(char *res, size_t len);
 static void sgflex_cmd(const char *c, char *res, size_t len);
 static int sgflex_json(char *buf, size_t len);
 /* sgspi.c */
@@ -333,11 +343,81 @@ static int joblog_on(void)             /* <csvdir>/DISABLE absent = job logging 
     return access(fl, F_OK) != 0;
 }
 
+/* ---- change queue (after a freeze that came during in-line changes): a setting must not be written while a print may be reading it.
+ * Commands of class 1 (Gauge sync, Multi Exposure, slow layers: read at the start of a release / exposure) are executed in the wait after the retract, class 2
+ * (Dynamic wait, its second minimum and override: read all through the wait) outside the wait, both at once when no print runs; during a print they wait in
+ * this queue (FIFO per class, answered "ok" at once, live.json "cq" = how many wait). The handlers themselves are unchanged (they save the file and write the
+ * values when they run). Writer thread only (run_cmd and cq_flush both run there). */
+#define CQ_N 16
+static struct { char id[48], c[64]; int cls; } cq[CQ_N];
+static int cq_n, cq_flushing;
+
+static int cmd_class(const char *c)
+{
+    static const char *const c1[] = {"gsync ", "mx ", "slowset ", "slowlayers "}, *const c2[] = {"wait ", "waitmin2 ", "waitov "};
+    for (unsigned i = 0; i < sizeof c1 / sizeof c1[0]; i++)
+        if (strncmp(c, c1[i], strlen(c1[i])) == 0)
+            return 1;
+    for (unsigned i = 0; i < sizeof c2 / sizeof c2[0]; i++)
+        if (strncmp(c, c2[i], strlen(c2[i])) == 0)
+            return 2;
+    return 0;
+}
+
+static void run_cmd(const char *id, char *c);
+
+static void cq_flush(void)
+{
+    int s1, s2, i = 0;
+    if (!cq_n)
+        return;
+    s1 = cfg_safe_now();
+    s2 = cfg_safe_nowait();
+    while (i < cq_n) {
+        if (cq[i].cls == 1 ? s1 : s2) {
+            char id[48], c[64], sid[48], sres[96];
+            snprintf(id, sizeof id, "%s", cq[i].id);
+            snprintf(c, sizeof c, "%s", cq[i].c);
+            for (int k = i; k + 1 < cq_n; k++)
+                cq[k] = cq[k + 1];
+            cq_n--;
+            snprintf(sid, sizeof sid, "%s", cmd_id);                  /* the answer of the newest command from the page stays */
+            snprintf(sres, sizeof sres, "%s", cmd_res);
+            cq_flushing = 1;
+            run_cmd(id, c);
+            cq_flushing = 0;
+            snprintf(cmd_id, sizeof cmd_id, "%s", sid);
+            snprintf(cmd_res, sizeof cmd_res, "%s", sres);
+        } else {
+            i++;
+        }
+    }
+}
+
 static void run_cmd(const char *id, char *c)
 {
     double m, sd;
     snprintf(cmd_id, sizeof cmd_id, "%s", id);
     snprintf(cmd_res, sizeof cmd_res, "ok");
+    if (!cq_flushing) {
+        int cls = cmd_class(c), later = 0;
+        if (cls) {
+            for (int i = 0; i < cq_n; i++)
+                if (cq[i].cls == cls)
+                    later = 1;                                         /* older queued ones of this class go first */
+            if (later || !(cls == 1 ? cfg_safe_now() : cfg_safe_nowait())) {
+                if (cq_n < CQ_N) {
+                    snprintf(cq[cq_n].id, sizeof cq[cq_n].id, "%s", id);
+                    snprintf(cq[cq_n].c, sizeof cq[cq_n].c, "%s", c);
+                    cq[cq_n].cls = cls;
+                    cq_n++;
+                } else {
+                    snprintf(cmd_res, sizeof cmd_res, "error: too many changes are waiting for the next layer wait");
+                }
+                return;
+            }
+        }
+    }
     if (strncmp(c, "tare", 4) == 0) {
         if (recent(2000000u, &m, &sd)) {
             tare.have = 1;
@@ -372,6 +452,8 @@ static void run_cmd(const char *id, char *c)
         sgwait_ov_cmd(c + 7, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "resin ", 6) == 0) {
         sgexpo_resin_cmd(c + 6, cmd_res, sizeof cmd_res);
+    } else if (strncmp(c, "zlift ", 6) == 0) {
+        sgzl_cmd(c + 6, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "expo ", 5) == 0) {
         sgexpo_cmd(c + 5, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "wait ", 5) == 0) {
@@ -393,12 +475,18 @@ static void run_cmd(const char *id, char *c)
             joblog_set(c[7] == '1');
     } else if (strncmp(c, "wtest ", 6) == 0) {
         sgwtest_cmd(c + 6, cmd_res, sizeof cmd_res);
+    } else if (strncmp(c, "ztest ", 6) == 0) {
+        sgztest_cmd(c + 6, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "xmove ", 6) == 0) {
         sgtilt_xmove_cmd(c + 6, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "tiltmode ", 9) == 0) {
         sgtilt_mode_cmd(c + 9, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "dynlift ", 8) == 0) {
         sgtilt_dl_cmd(c + 8, cmd_res, sizeof cmd_res);
+    } else if (strncmp(c, "captest ", 8) == 0) {
+        sgtilt_captest_cmd(c + 8, cmd_res, sizeof cmd_res);
+    } else if (strncmp(c, "cap ", 4) == 0) {
+        sgtilt_cap_cmd(c + 4, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "tiltreg ", 8) == 0) {
         sgtilt_reg_cmd(c + 8, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "tiltdump", 8) == 0) {
@@ -409,6 +497,10 @@ static void run_cmd(const char *id, char *c)
         sgsys_ui_cmd(c + 8, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "flex ", 5) == 0) {
         sgflex_cmd(c + 5, cmd_res, sizeof cmd_res);
+    } else if (strncmp(c, "mg ", 3) == 0) {
+        sgmg_cmd(c + 3, cmd_res, sizeof cmd_res);
+    } else if (strncmp(c, "msave", 5) == 0) {
+        sgmsave_cmd(cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "mset ", 5) == 0) {
         sgmach_cmd(c + 5, cmd_res, sizeof cmd_res);
     } else if (strncmp(c, "lcdshow ", 8) == 0) {
@@ -534,9 +626,9 @@ static void write_live(void)
     len += snprintf(buf + len, sizeof buf - (size_t)len,
                     ",\"auto\":{\"on\":%d,\"note\":\"%s\"},\"job\":{\"active\":%d,\"phase\":\"%s\","
                     "\"layer\":%d,\"csv\":\"%s\",\"file\":\"%s\",\"start\":%ld,\"log\":%d},"
-                    "\"cmd\":{\"id\":\"%s\",\"res\":\"%s\"}",
+                    "\"cmd\":{\"id\":\"%s\",\"res\":\"%s\"},\"cq\":%d",
                     w_auto, auto_note, s_active, s_active ? s_phase : "", s_active ? s_layer : -1,
-                    csv, file, (long)s_start_wall, joblog_on(), cmd_id, cmd_res);
+                    csv, file, (long)s_start_wall, joblog_on(), cmd_id, cmd_res, cq_n);
     if (len < (int)sizeof buf)
         len += sgalerts_json(buf + len, sizeof buf - (size_t)len);
     if (len < (int)sizeof buf)
@@ -548,6 +640,8 @@ static void write_live(void)
     if (len < (int)sizeof buf)
         len += sgexpo_json(buf + len, sizeof buf - (size_t)len);
     if (len < (int)sizeof buf)
+        len += sgzl_json(buf + len, sizeof buf - (size_t)len);
+    if (len < (int)sizeof buf)
         len += sgzmon_json(buf + len, sizeof buf - (size_t)len);
     if (len < (int)sizeof buf)
         len += sgwtest_json(buf + len, sizeof buf - (size_t)len);
@@ -555,6 +649,8 @@ static void write_live(void)
         len += sgsys_json(buf + len, sizeof buf - (size_t)len);
     if (len < (int)sizeof buf)
         len += sgmach_json(buf + len, sizeof buf - (size_t)len);
+    if (len < (int)sizeof buf)
+        len += sgmall_json(buf + len, sizeof buf - (size_t)len);
     if (len < (int)sizeof buf)
         len += sgflex_json(buf + len, sizeof buf - (size_t)len);
     if (len < (int)sizeof buf)

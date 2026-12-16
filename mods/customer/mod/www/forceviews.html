@@ -1,0 +1,220 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Force views</title><style>
+:root{--bg:#fff;--fg:#222;--mut:#666;--grid:#e3e3e3;--card:#f6f6f6}
+@media (prefers-color-scheme:dark){:root{--bg:#161616;--fg:#e8e8e8;--mut:#999;--grid:#333;--card:#222}}
+body{font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0;padding:12px 16px}
+h1{font-size:18px;margin:0 0 2px}h2{font-size:15px;margin:18px 0 4px}.m{color:var(--mut);font-size:12px}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 0}
+input,select{background:var(--card);color:var(--fg);border:1px solid var(--grid);border-radius:4px;padding:2px 4px}input{width:80px}.ys{margin:2px 0}
+canvas{width:100%;display:block;background:var(--bg);border:1px solid var(--grid);border-radius:4px}
+.leg span{display:inline-block;margin-right:12px;font-size:12px}.leg i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:4px}
+table{border-collapse:collapse;font-size:12px}td,th{border-bottom:1px solid var(--grid);padding:2px 8px;text-align:right}
+#tb{max-height:340px;overflow:auto;display:inline-block;background:var(--bg)}table{color:var(--fg)}th{position:sticky;top:0;background:var(--card)}
+</style></head><body>
+<h1>Force views <span class="m" id="nm"></span></h1>
+<div class="ctl" id="loadbar"><span id="ldmsg" class="m">Loading &hellip;</span>
+ <span id="pick" hidden>Job log <input type="file" id="fcsv" accept=".csv" style="width:210px"> release trace (optional) <input type="file" id="frt" accept=".csv" style="width:210px"> <button id="fgo">Open</button>
+ <span class="m">or drop the files on this page</span></span></div>
+<div class="m" id="meta"></div>
+<div class="ctl">Layers <input id="l0" type="number"> to <input id="l1" type="number"> <button id="all">all</button>
+ baseline for B <select id="bs"><option value="br">rest (before lift)</option><option value="bw">wait (before exposure)</option></select>
+ chart height <input id="ch" type="number" value="300" step="50" style="width:60px"> px <span class="m">drag in a chart to zoom the time axis, double-click = reset</span></div>
+<div class="leg" id="leg"></div>
+<h2>A &nbsp;Absolute force, g (zero = calibration at the start, no tare)</h2>
+<div class="ctl ys">Y min <input id="Amin" type="number" step="any"> max <input id="Amax" type="number" step="any"> <button data-a="A">auto</button> <button data-a="A" data-z="1">clip to ±500</button></div><canvas id="A"></canvas>
+<h2>B &nbsp;Variation, g (force minus the layer baseline)</h2>
+<div class="ctl ys">Y min <input id="Bmin" type="number" step="any"> max <input id="Bmax" type="number" step="any"> <button data-a="B">auto</button> <button data-a="B" data-z="1">clip to ±500</button></div><canvas id="B"></canvas>
+<h2>C &nbsp;Plateau per layer, absolute g (wait = before exposure, rest = before lift)</h2>
+<div class="ctl ys">Y min <input id="Cmin" type="number" step="any"> max <input id="Cmax" type="number" step="any"> <button data-a="C">auto</button></div><canvas id="C"></canvas>
+<div id="dsec" hidden>
+<h2>D &nbsp;Release (reltrace): force vs tilt angle</h2>
+<div class="ctl ys">Layers <input id="dl" type="text" style="width:150px" value="20, 60, 100, 140"> x <select id="dx"><option value="d">tilt angle &deg;</option><option value="t">time ms</option></select>
+ <select id="dm"><option value="r">relative to the reading before the release</option><option value="a">absolute</option></select>
+ <label><input id="db" type="checkbox" checked style="width:auto"> raw min/max band</label>
+ Y min <input id="Dmin" type="number" step="any"> max <input id="Dmax" type="number" step="any"> <button data-a="D">auto</button> <button data-a="D" data-z="1">clip to &plusmn;500</button></div>
+<div class="ctl ys">Trigger: min force threshold <input id="tp" type="number" value="10" step="1"> g per reading
+ <label><input id="tt" type="checkbox" checked style="width:auto"> show trigger</label> <span class="m">dot + dotted line = trigger: Delta = previous reading &minus; this reading (g); a pull counts once a Delta is above the threshold, then the first negative Delta (the separation), then the first positive Delta = trigger; dashed line = the lowest force until then</span></div>
+<div class="leg" id="dleg"></div><canvas id="D"></canvas>
+</div>
+<h2>Per layer</h2><div id="tb"></div>
+<script>
+window.__start=function(D){
+const COL=["#999","#999","#999","#999","#2e7d32","#d81b60","#1e88e5","#fb8c00","#8e24aa","#00897b"];
+const cs=getComputedStyle(document.documentElement);
+document.getElementById('nm').textContent=D.name;
+document.getElementById('meta').textContent=Object.entries(D.meta).map(e=>e[0]+' = '+e[1]).join('   ')+'   rows '+D.t.length+'   layers '+D.layers.length;
+document.getElementById('leg').innerHTML=D.PH.map((p,i)=>'<span><i style="background:'+COL[i]+'"></i>'+p+'</span>').join('');
+const LY={};D.layers.forEach(l=>LY[l.ly]=l);
+const l0=document.getElementById('l0'),l1=document.getElementById('l1'),bs=document.getElementById('bs');
+const lmin=D.layers.length?D.layers[0].ly:0,lmax=D.layers.length?D.layers[D.layers.length-1].ly:0;
+l0.value=lmin;l1.value=lmax;
+let zoom=null;const CH=()=>Math.max(100,+document.getElementById('ch').value||300);
+function range(){ // time window from layer range, or zoom
+  if(zoom)return zoom;
+  const a=LY[+l0.value],b=LY[+l1.value];
+  if(a&&b)return[a.t0-0.5,b.t1+0.5];
+  return[D.t[0],D.t[D.t.length-1]];}
+function plot(cv,series,opt){
+  const dpr=devicePixelRatio||1,W=cv.clientWidth,H=opt.h;
+  cv.style.height=H+'px';cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);const c=cv.getContext('2d');c.scale(dpr,dpr);
+  const fg=cs.getPropertyValue('--fg'),gr=cs.getPropertyValue('--grid'),mu=cs.getPropertyValue('--mut');
+  const L=56,R=26,T=8,B=22;let[x0,x1]=opt.x;
+  let y0=1e99,y1=-1e99;
+  series.forEach(s=>{for(let i=0;i<s.x.length;i++){if(s.x[i]<x0||s.x[i]>x1)continue;
+    for(const v of[s.y[i],s.lo?s.lo[i]:null,s.hi?s.hi[i]:null]){if(v==null||!isFinite(v))continue;y0=Math.min(y0,v);y1=Math.max(y1,v);}}});
+  if(!(y1>y0)){y0=-1;y1=1;}const p=(y1-y0)*.05;y0-=p;y1+=p;
+  const ym=document.getElementById(opt.id+'min'),yM=document.getElementById(opt.id+'max');
+  const uy0=ym.value===''?null:+ym.value,uy1=yM.value===''?null:+yM.value;
+  if(uy0!=null)y0=uy0;if(uy1!=null)y1=uy1;if(!(y1>y0))y1=y0+1;
+  ym.placeholder=+y0.toFixed(1);yM.placeholder=+y1.toFixed(1);
+  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+  c.font='11px system-ui';c.fillStyle=mu;c.strokeStyle=gr;c.lineWidth=1;
+  const nice=(a,b,n)=>{const s=(b-a)/n,m=Math.pow(10,Math.floor(Math.log10(s))),f=s/m,k=f<1.5?1:f<3?2:f<7?5:10;return k*m;};
+  const sy=nice(y0,y1,6);for(let v=Math.ceil(y0/sy)*sy;v<=y1;v+=sy){c.beginPath();c.moveTo(L,Y(v));c.lineTo(W-R,Y(v));c.stroke();c.fillText(+v.toFixed(2),4,Y(v)+4);}
+  const ends=opt.ends||[x0,x1],ex=[X(ends[0]),X(ends[1])],fx=v=>(Math.abs(v-Math.round(v))<1e-9?String(Math.round(v)):v.toFixed(1))+(opt.xl||'');
+  c.textAlign='center';
+  const sx=nice(x0,x1,8);for(let v=Math.ceil(x0/sx)*sx;v<=x1;v+=sx){c.beginPath();c.moveTo(X(v),T);c.lineTo(X(v),H-B);c.stroke();
+    if(Math.abs(X(v)-ex[0])>34&&Math.abs(X(v)-ex[1])>34)c.fillText(fx(v),X(v),H-6);}
+  c.fillStyle=fg;c.fillText(fx(ends[0]),ex[0],H-6);c.fillText(fx(ends[1]),ex[1],H-6);c.fillStyle=mu;c.textAlign='left';   // the first and the LAST value of the axis are always shown
+  if(y0<0&&y1>0){c.strokeStyle=mu;c.beginPath();c.moveTo(L,Y(0));c.lineTo(W-R,Y(0));c.stroke();}
+  c.save();c.beginPath();c.rect(L,T,W-L-R,H-T-B);c.clip();
+  series.forEach(s=>{
+    if(s.pts){c.fillStyle=s.col;for(let i=0;i<s.x.length;i++){if(s.y[i]==null)continue;c.fillRect(X(s.x[i])-2,Y(s.y[i])-2,4,4);}return;}
+    if(s.lo){c.lineWidth=1;for(let i=0;i<s.x.length;i++){if(s.x[i]<x0||s.x[i]>x1)continue;c.strokeStyle=s.cols?s.cols[i]+'66':s.col+'66';c.beginPath();c.moveTo(X(s.x[i]),Y(s.lo[i]));c.lineTo(X(s.x[i]),Y(s.hi[i]));c.stroke();}}
+    c.lineWidth=1.6;let pc=null;
+    for(let i=1;i<s.x.length;i++){if(s.x[i]<x0||s.x[i-1]>x1)continue;const col=s.cols?s.cols[i]:s.col;
+      c.strokeStyle=col;c.beginPath();c.moveTo(X(s.x[i-1]),Y(s.y[i-1]));c.lineTo(X(s.x[i]),Y(s.y[i]));c.stroke();}
+  });
+  (opt.v||[]).forEach(v=>{c.strokeStyle=v.col;c.setLineDash(v.dash||[]);c.lineWidth=1.4;c.beginPath();c.moveTo(X(v.x),T);c.lineTo(X(v.x),H-B);c.stroke();c.setLineDash([]);});
+  (opt.m||[]).forEach(m=>{c.fillStyle=m.col;c.strokeStyle=fg;c.lineWidth=1.5;c.beginPath();c.arc(X(m.x),Y(m.y),5,0,7);c.fill();c.stroke();
+    if(m.txt){c.fillStyle=fg;c.font='bold 11px system-ui';c.textAlign=X(m.x)>W-L-60?'right':'left';c.fillText(m.txt,X(m.x)+(X(m.x)>W-L-60?-9:9),Y(m.y)-8);c.textAlign='left';c.font='11px system-ui';}});
+  c.restore();
+  cv._m={L,R,x0,x1,W};}
+function trig(q,arm){   // the rule of the printer's Dynamic Tilt Travel / Peel Force Moderator: Delta = previous g - g (g relative to the force before the release, the first previous = 0); ARMED by a Delta above ARM, DIP = the first Delta < 0, TRIGGER = the first Delta > 0 after the dip
+  let m=1e9,pi=-1,prev=0,st=0;
+  for(let i=0;i<q.g.length;i++){const g=q.g[i]-q.b,dl=prev-g;prev=g;if(g<m){m=g;pi=i;}
+    if(st==0){if(dl>arm)st=1;}else if(st==1){if(dl<0)st=2;}else if(dl>0)return{i:i,pi:pi,peak:-m};}
+  return null;}
+function draw(){
+  const x=range(),cols=D.ph.map(p=>COL[p<0?0:p]);
+  const b=bs.value,gv=D.g.map((v,i)=>{const l=LY[D.ly[i]];return l&&l[b]!=null?v-l[b]:null;});
+  const lov=D.lo.map((v,i)=>{const l=LY[D.ly[i]];return l&&l[b]!=null?v-l[b]:null;});
+  const hiv=D.hi.map((v,i)=>{const l=LY[D.ly[i]];return l&&l[b]!=null?v-l[b]:null;});
+  plot(document.getElementById('A'),[{x:D.t,y:D.g,lo:D.lo,hi:D.hi,cols}],{x,xl:'s',id:'A',h:CH()});
+  plot(document.getElementById('B'),[{x:D.t,y:gv,lo:lov,hi:hiv,cols}],{x,xl:'s',id:'B',h:CH()});
+  const ls=D.layers.filter(l=>l.ly>=+l0.value&&l.ly<=+l1.value);
+  plot(document.getElementById('C'),[{x:ls.map(l=>l.ly),y:ls.map(l=>l.bw),pts:1,col:COL[4]},{x:ls.map(l=>l.ly),y:ls.map(l=>l.br),pts:1,col:COL[6]}],{x:[+l0.value-.5,+l1.value+.5],ends:[+l0.value,+l1.value],id:'C',h:Math.round(CH()*.67)});
+  document.getElementById('dsec').hidden=!D.rt;
+  if(D.rt){const PAL=['#1e88e5','#d81b60','#2e7d32','#fb8c00','#8e24aa','#00897b'];
+    const sel=document.getElementById('dl').value.split(/[ ,;]+/).map(Number).filter(n=>D.rt[n]).slice(0,6);
+    const xd=document.getElementById('dx').value,rel=document.getElementById('dm').value=='r',bd=document.getElementById('db').checked;
+    const mp=+document.getElementById('tp').value,st=document.getElementById('tt').checked;
+    const VL=[],MK=[];
+    let xa=1e99,xb=-1e99;const ser=sel.map((n,k)=>{const q=D.rt[n],b=rel?q.b:0,xs=xd=='d'?q.d:q.t;xs.forEach(v=>{xa=Math.min(xa,v);xb=Math.max(xb,v);});
+      const o={x:xs,y:q.g.map(v=>v-b),col:PAL[k]};if(bd){o.lo=q.lo.map(v=>v-b);o.hi=q.hi.map(v=>v-b);}
+      const tg=st?trig(q,mp):null;
+      if(tg){VL.push({x:xs[tg.i],col:PAL[k],dash:[2,3]},{x:xs[tg.pi],col:PAL[k],dash:[8,4]});MK.push({x:xs[tg.i],y:o.y[tg.i],col:PAL[k],txt:(xd=='d'?q.d[tg.i].toFixed(1)+'\u00b0':q.t[tg.i]+' ms')});}
+      return o;});
+    document.getElementById('dleg').innerHTML=sel.map((n,k)=>'<span><i style="background:'+PAL[k]+'"></i>layer '+n+(st&&!trig(D.rt[n],mp)?' (no trigger)':'')+'</span>').join('');
+    plot(document.getElementById('D'),ser,{x:[isFinite(xa)?xa:0,isFinite(xb)?xb:1],xl:xd=='d'?'\u00b0':' ms',id:'D',h:CH(),v:VL,m:MK});}
+  const f=v=>v==null?'':v.toFixed(1);
+  const tmp=+document.getElementById('tp').value;
+  const tg=l=>{const q=D.rt&&D.rt[l.ly];return q?trig(q,tmp):null;};
+  document.getElementById('tb').innerHTML='<table><tr><th>layer</th><th>t s</th><th>wait g</th><th>rest g</th><th>drift</th><th>peel</th><th>push</th>'+(D.rt?'<th>raw peel</th><th>mean peel</th><th>trigger \u00b0</th><th>peak \u00b0</th><th>peak g</th>':'')+'</tr>'+
+   ls.map(l=>'<tr><td>'+l.ly+'</td><td>'+l.t0.toFixed(1)+'</td><td>'+f(l.bw)+'</td><td>'+f(l.br)+'</td><td>'+f(l.drift)+'</td><td>'+f(l.peel)+'</td><td>'+f(l.push)+'</td>'+(D.rt?'<td>'+f(l.rpeel)+'</td><td>'+f(l.mpeel)+'</td>'+(()=>{const t=tg(l);return t?'<td>'+D.rt[l.ly].d[t.i].toFixed(1)+'</td><td>'+D.rt[l.ly].d[t.pi].toFixed(1)+'</td><td>'+t.peak.toFixed(0)+'</td>':'<td></td><td></td><td></td>';})():'')+'</tr>').join('')+'</table>';}
+document.getElementById('ch').oninput=draw;['dl','dx','dm','db','tp','tt'].forEach(i=>{const e=document.getElementById(i);e.oninput=draw;e.onchange=draw;});
+[l0,l1,bs].forEach(e=>e.onchange=()=>{zoom=null;draw();});
+document.getElementById('all').onclick=()=>{l0.value=lmin;l1.value=lmax;zoom=null;draw();};
+['A','B'].forEach(id=>{const cv=document.getElementById(id);let d0=null;
+  const tx=e=>{const m=cv._m,r=cv.getBoundingClientRect();return m.x0+(e.clientX-r.left-m.L)/(m.W-m.L-m.R)*(m.x1-m.x0);};
+  cv.onmousedown=e=>{d0=tx(e);};cv.onmouseup=e=>{if(d0==null)return;const a=d0,b=tx(e);d0=null;if(Math.abs(b-a)>0.5){zoom=[Math.min(a,b),Math.max(a,b)];draw();}};
+  cv.ondblclick=()=>{zoom=null;draw();};});
+document.querySelectorAll('.ys input').forEach(e=>e.oninput=draw);
+document.querySelectorAll('.ys button').forEach(b=>b.onclick=()=>{const a=b.dataset.a;
+  document.getElementById(a+'min').value=b.dataset.z?-500:'';document.getElementById(a+'max').value=b.dataset.z?500:'';draw();});
+addEventListener('resize',draw);draw();};
+</script>
+<script>
+function buildData(jobText, rtText, txtText, name) {
+  const PH = ["start", "calibrate", "probe", "level", "wait", "exposure", "rest", "lift", "drop", "settle"];
+  const meta = {};
+  (txtText || "").split(/\r?\n/).forEach(l => { for (const k of ["ref_calibrate", "k", "print_file"]) if (l.startsWith(k + "=")) meta[k] = l.slice(l.indexOf("=") + 1).split(" (")[0].trim(); });
+  const lines = jobText.split(/\r?\n/), hdr = lines[0].split(","), ix = {};
+  hdr.forEach((n, i) => { ix[n] = i; });
+  const rows = [];
+  for (let k = 2; k < lines.length; k++) {               // line 1 = the column descriptions
+    if (!lines[k]) continue;
+    const x = lines[k].split(","), t = parseFloat(x[ix.t_s]), g = parseFloat(x[ix.g]);
+    if (isNaN(t) || isNaN(g)) continue;
+    const fl = n => { const v = parseFloat(x[ix[n]]); return isNaN(v) ? g : v; }, ly = x[ix.layer];
+    rows.push({t: t, ly: /^\d+$/.test(ly) ? parseInt(ly, 10) : -1, ph: PH.indexOf(x[ix.phase]), g: g, lo: fl("g_min"), hi: fl("g_max")});
+  }
+  if (!rows.length) throw new Error("no data rows in the job log");
+  const by = {}, P = {};
+  rows.forEach((w, i) => { if (w.ly >= 0) (by[w.ly] = by[w.ly] || []).push(i); });
+  PH.forEach((n, i) => { P[n] = i; });
+  const meanLast = (ixs, phase, n) => { const sel = ixs.filter(i => rows[i].ph === P[phase]).map(i => rows[i].g).slice(-(n || 3)); return sel.length ? sel.reduce((a, b) => a + b, 0) / sel.length : null; };
+  const layers = [];
+  Object.keys(by).map(Number).sort((a, b) => a - b).forEach(ly => {
+    const ixs = by[ly], bw = meanLast(ixs, "wait"); let br = meanLast(ixs, "rest");
+    const lift = ixs.filter(i => rows[i].ph === P.lift);
+    if (br === null && lift.length) { const pre = ixs.filter(i => i < lift[0]).map(i => rows[i].g).slice(-2); br = pre.length ? pre.reduce((a, b) => a + b, 0) / pre.length : null; }
+    const win = ixs.filter(i => [P.lift, P.drop, P.settle].includes(rows[i].ph));
+    const d = {ly: ly, t0: rows[ixs[0]].t, t1: rows[ixs[ixs.length - 1]].t, bw: bw, br: br};
+    if (win.length && br !== null) { d.peel = br - Math.min(...win.map(i => rows[i].lo)); d.push = Math.max(...win.map(i => rows[i].hi)) - br; }
+    if (bw !== null && br !== null) d.drift = br - bw;
+    layers.push(d);
+  });
+  let rt = null;
+  if (rtText) {
+    rt = {};
+    const L = rtText.split(/\r?\n/), jx = {};
+    L[0].split(",").forEach((n, i) => { jx[n] = i; });
+    const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
+    const rb = {};            // library format of (no dg column, a phase column): the layer's "rest" row = the force before the release = the baseline
+    for (let k = 2; k < L.length; k++) {
+      if (!L[k]) continue;
+      const x = L[k].split(","), ly = parseInt(x[jx.layer], 10), t = parseFloat(x[jx.t_rel_ms]), dg = parseFloat(x[jx.deg]), g = parseFloat(x[jx.g]), d2 = jx.dg === undefined ? 0 : parseFloat(x[jx.dg]);
+      if ([ly, t, dg, g, d2].some(isNaN)) continue;
+      if (jx.phase !== undefined && x[jx.phase] === "rest") { rb[ly] = g; continue; }
+      const lo = x[jx.g_min] ? parseFloat(x[jx.g_min]) : g, hi = x[jx.g_max] ? parseFloat(x[jx.g_max]) : g;
+      if (isNaN(lo) || isNaN(hi)) continue;
+      const q = rt[ly] || (rt[ly] = {t: [], d: [], g: [], lo: [], hi: [], b: jx.dg === undefined ? (rb[ly] !== undefined ? rb[ly] : g) : g - d2});
+      q.t.push(Math.round(t)); q.d.push(r2(dg)); q.g.push(r1(g)); q.lo.push(r1(lo)); q.hi.push(r1(hi));
+    }
+    layers.forEach(d => { const q = rt[d.ly]; if (q && q.g.length) { d.rpeel = q.b - q.lo.reduce((a, b) => Math.min(a, b), 1e99); d.mpeel = q.b - q.g.reduce((a, b) => Math.min(a, b), 1e99); } });
+    Object.keys(rt).forEach(k => { rt[k].b = r1(rt[k].b); });
+  }
+  return {name: name, meta: meta, PH: PH, t: rows.map(w => w.t), ly: rows.map(w => w.ly), ph: rows.map(w => w.ph), g: rows.map(w => w.g), lo: rows.map(w => w.lo), hi: rows.map(w => w.hi), layers: layers, rt: rt};
+}
+(function () {
+  const SGLOG = "/media/mmcblk0p2/sglog/", $ = i => document.getElementById(i), msg = t => { $("ldmsg").textContent = t; };
+  let started = false;
+  function go(D) { if (started) return; started = true; $("loadbar").hidden = true; document.title = "Force views · " + D.name; window.__start(D); }
+  async function get(u) { const r = await fetch(u, {cache: "no-store"}); if (!r.ok) throw new Error(u + " -> " + r.status); return r.text(); }
+  async function bootJob(name) {
+    try {
+      msg("Loading " + name + " …");
+      const csv = await get(SGLOG + encodeURIComponent(name));
+      let rt = null, txt = "";
+      try { rt = await get(SGLOG + "reltrace/" + encodeURIComponent(name)); } catch (e) { /* no release trace for this job */ }
+      try { txt = await get(SGLOG + encodeURIComponent(name.replace(/\.csv$/, ".txt"))); } catch (e) {}
+      go(buildData(csv, rt, txt, name));
+    } catch (e) { msg("Could not load: " + e.message); $("pick").hidden = false; }
+  }
+  const rd = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsText(f); });
+  async function files(list) {
+    try {
+      let job = null, rt = null;
+      for (const f of list) { if (/^(reltrace_|rt_)/.test(f.name)) rt = f; else if (!job && /\.csv$/.test(f.name)) job = f; }
+      if (!job) return msg("Pick the job log CSV first.");
+      go(buildData(await rd(job), rt ? await rd(rt) : null, "", job.name));
+    } catch (e) { msg("Could not read the files: " + e.message); }
+  }
+  $("fgo").onclick = () => files([$("fcsv").files[0], $("frt").files[0]].filter(Boolean));
+  addEventListener("dragover", e => e.preventDefault());
+  addEventListener("drop", e => { e.preventDefault(); files([...e.dataTransfer.files]); });
+  const job = new URLSearchParams(location.search).get("job");
+  if (job) bootJob(job); else { msg("Choose a job log of the printer (sglog) and, if you have it, its release trace."); $("pick").hidden = false; }
+})();
+</script></body></html>

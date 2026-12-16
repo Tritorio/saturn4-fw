@@ -43,3 +43,9 @@ HOW THE BOARD IS FLASHED AND WHY IT IS "UP TO DATE" (read-only, 2026-10-24: chit
   what it does with an invalid application cannot be established from the files. A changed image can only be tried on the real board.
 - A recovery path would exist only if the bootloader stays in YMODEM-receive mode with an invalid application and chitu keeps sending the file: then restoring the stock file by a USB
   update of the customer volume would re-flash it at the next boot. NOT verified.
+
+LATER (2026-11-16)
+- Ghidra decompile of this firmware (120 functions, names FUN_0800xxxx = the addresses above): build/ghidra/gauge/gauge_decompiled.txt,
+  regenerate with Ghidra headless. Disassembly: arm-none-eabi-objdump -D -b binary -m arm -M force-thumb --adjust-vma=0x08004000.
+- The 40 Hz patch and the bootloader result (it refuses a file with the same header version; MD5 alone is not enough):
+  docs/strain_gauge_40hz.txt, tools/patch_gauge_40hz.py.

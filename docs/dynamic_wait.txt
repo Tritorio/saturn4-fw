@@ -172,3 +172,18 @@ LIVE TEST image 22 (2026-10-20, dry run "Image 22 test", 89 layers, 0.1 s dummy 
   heater-off request.
 - Image 24 (8.11c, user): dynamic wait also on bottom layers (switch DB, default on); Wait & heat
   independent of the dynamic wait (fixed waits > 3 s: until slicer wait - 1.2 s).
+
+BLOOMING TEST FINDING (user, 2026-11-08)
+The thinner the layer, the longer the settling time, most of all at 0.05 mm: the viscous resin flows slowly through a gap of only 0.05 mm, even under a small
+section. The force reading on a small section can look settled while the resin is not; only a visual examination of the print shows it. Consequence: the
+force-based settle rule (g over a window) is not enough on its own for thin layers / small sections; keep a longer Min Wait there and judge by the print.
+Idea, not built: Min Wait that scales with the layer height (needs the user's go).
+
+SETTLING TIME ALSO DEPENDS ON THE PRINT HEIGHT (user, 2026-11-09)
+The wait does not depend on the layer thickness alone but also on the total Z height: the closer to the build plate, the longer the wait.
+Supported by the wait-test logs (settle_s per layer; older runs, rule of that time, with the thermal effects described above, so read as a trend):
+  0.050 mm (2026-11-06): L0 852 s, L1 614, L2 515, L3 262, L4 185, L5 150
+  0.100 mm (2026-11-06): L0 698 s, L1 251, L2 131, L3 89, L4 63, L5 40, L6 38, L8 26, L9 19, L10 17, then 10-20 s from layer ~10 (1 mm of height)
+Consequence: a Min Wait that depends only on the layer height is not enough; a wait model needs layer height AND height above the plate (or layer count),
+longest at the first layers. The Dynamic wait already follows the force, so the first layers get long waits by themselves; the open question is the
+thin-layer / small-section case where force is blind (see the blooming finding above).

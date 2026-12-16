@@ -3,6 +3,30 @@
 Every release is a git tag (`v1.0`, `v1.1`, ...) and a GitHub Release with the same notes. The newest entry is first.
 When a new revision is published, add its entry here (tools/github/templates/CHANGELOG.md) before re-running the export.
 
+## V1.1.5 (mod 8.52, build 58) - 2026-12-16
+Source revision matching mod 8.52. The firmware image is not published; build it yourself (see `docs/BUILDING.md`). The library changed (loads at the next power cycle).
+
+**New**
+- **Dynamic Tilt Travel:** the release tilt stops early once the layer has separated. Settings: minimum and maximum angle, margin, min force threshold, start layer. The maximum angle also limits the tilt when the function is off. The aim is faster prints; it can be used together with the Tilt speed card's Custom speeds.
+- **Delta trigger** (also used by the Peel Force Moderator, the new name of Dynamic lift): a pull counts once the force falls faster than the threshold between two readings; the trigger is the first recovery after the first rise.
+- **Force views:** a page served by the printer, opened from a job in the print history: force, plateau per layer, force against tilt angle with the trigger, per-layer table. They help identify layer separation and set the rules for Dynamic Tilt Travel for faster print speeds.
+- **Release trace:** force and tilt angle for every gauge reading of a release, downloadable with the job log.
+- **Z single rise:** the plate goes to the next layer height in one move while the tilt starts.
+- **Machine settings:** any line of an uploaded machine gcode can be applied, with a preview and a confirmation for the careful groups.
+- **Dashboard:** colour palettes, each in a bright and a dark variant.
+- **Gauge board at 640 Hz (optional, not part of the default build):** patch tool with mean and peak hold, see `docs/BUILDING.md`.
+- **Tools:** Z step test, idle noise and release trace analysis scripts.
+
+**Changed**
+- Gauge sync is now off by default.
+- The gauge is read faster by the app (shorter poll sleeps).
+
+**Test status**
+- Delta trigger: one full print (84 layers), the live trigger matched the offline replay in 83 of 84 releases.
+- Not tested: the Peel Force Moderator switching on this trigger; minimum angles below 25 degrees (not reliable because of film stretch).
+- One freeze during a print (2026-11-17, with an earlier version of the early stop) has not been explained.
+- The manual does not cover Dynamic Tilt Travel or Force views yet.
+
 ## V1.1.4 (mod 8.48, build 54) - 2026-11-08
 Source revision matching mod 8.48. The firmware image is not published; build it yourself (see `docs/BUILDING.md`). The library changed (loads at the next power cycle); the dashboard files are live files.
 - **Wait Times Testing:**

@@ -237,3 +237,138 @@ static int sgflex_json(char *buf, size_t len)
                       p ? (int)*(volatile int32_t *)(uintptr_t)(p + 0x40) : -1);
     return n;
 }
+
+/* ---- GENERIC machine settings ("apply arbitrary uploaded gcode"; mockup: the Machine settings card) ----
+ * mg_tab (sgmachtab.h, generated from the app's own gcode export function 0x6877c): every M5000 setting of the app = key, offset in the live struct
+ * (0x39fa30 + off) and kind (u8 / i8 / u16 / i16 / i32 / float / double). "mg KEY OLD NEW" (KEY = "I201_B": gcode I number, axis token if any, letter)
+ * writes ONE value into the live struct if it is OLD right now (floats: within 1e-4 relative), "msave" lets the app's own saver write machine_param_ref.bin
+ * (func 0x686f4, as the Flex Plate / Tilt commands do), so the file always equals the live struct, with the app's own CRC. Only when no job runs. No value
+ * limits except "fits the kind" (no caps; the page warns on risky groups and the saved file is backed up first). Some settings are read by the app
+ * only at start (then they take effect after a power cycle; the saved file has them). live.json "mall": values in mg_tab order. Not in mg_tab: I4 F
+ * (screen orientation, a global outside the struct). */
+#include "sgmachtab.h"
+
+static double mg_get(int i)
+{
+    uintptr_t a = (uintptr_t)(MS_BASE + mg_tab[i].off);
+    switch (mg_tab[i].kind) {
+    case 0: return *(volatile uint8_t *)a;
+    case 1: return *(volatile int8_t *)a;
+    case 2: return *(volatile uint16_t *)a;
+    case 3: return *(volatile int16_t *)a;
+    case 4: return *(volatile int32_t *)a;
+    case 5: return *(volatile float *)a;
+    default: return *(volatile double *)a;
+    }
+}
+
+static int mg_fits(int kind, double v)
+{
+    if (!(v == v) || v > 1e15 || v < -1e15)
+        return 0;
+    if (kind <= 4 && v != (double)(long)v)
+        return 0;
+    switch (kind) {
+    case 0: return v >= 0 && v <= 255;
+    case 1: return v >= -128 && v <= 127;
+    case 2: return v >= 0 && v <= 65535;
+    case 3: return v >= -32768 && v <= 32767;
+    case 4: return v >= -2147483648.0 && v <= 2147483647.0;
+    case 5: return v > -1e9 && v < 1e9;
+    default: return 1;
+    }
+}
+
+static void mg_put(int i, double v)
+{
+    uintptr_t a = (uintptr_t)(MS_BASE + mg_tab[i].off);
+    switch (mg_tab[i].kind) {
+    case 0: *(volatile uint8_t *)a = (uint8_t)v; break;
+    case 1: *(volatile int8_t *)a = (int8_t)v; break;
+    case 2: *(volatile uint16_t *)a = (uint16_t)v; break;
+    case 3: *(volatile int16_t *)a = (int16_t)v; break;
+    case 4: *(volatile int32_t *)a = (int32_t)v; break;
+    case 5: *(volatile float *)a = (float)v; break;
+    default: *(volatile double *)a = v; break;
+    }
+}
+
+static int mg_idle(void)
+{
+    return !(HW(H_PSTATE) == 10 || s_active);
+}
+
+/* "KEY OLD NEW" */
+static void sgmg_cmd(const char *c, char *res, size_t len)
+{
+    char key[24];
+    char *e1, *e2;
+    double o, n, cur;
+    size_t k = 0;
+    int i;
+    while (c[k] && c[k] != ' ' && k < sizeof key - 1) {
+        key[k] = c[k];
+        k++;
+    }
+    key[k] = 0;
+    for (i = 0; i < MG_N && strcmp(key, mg_tab[i].key) != 0; i++)
+        ;
+    if (c[k] != ' ' || i == MG_N) {
+        snprintf(res, len, "error: bad mg command");
+        return;
+    }
+    o = strtod(c + k, &e1);
+    n = e1 > c + k ? strtod(e1, &e2) : 0;
+    if (e1 == c + k || e2 == e1) {
+        snprintf(res, len, "error: bad mg command");
+        return;
+    }
+    while (*e2 == ' ' || *e2 == '\n' || *e2 == '\r')
+        e2++;
+    if (*e2 || !mg_fits(mg_tab[i].kind, n)) {
+        snprintf(res, len, "error: %s: the value does not fit this setting", key);
+        return;
+    }
+    if (!ms_check() || !fx_ok()) {
+        snprintf(res, len, "error: live settings not available (other app version or switched off)");
+        return;
+    }
+    if (!mg_idle()) {
+        snprintf(res, len, "error: not while a print job is running");
+        return;
+    }
+    cur = mg_get(i);
+    if (mg_tab[i].kind <= 4 ? cur != o : (cur - o > 1e-4 * (cur < 0 ? -cur : cur) + 1e-9 || o - cur > 1e-4 * (cur < 0 ? -cur : cur) + 1e-9)) {
+        snprintf(res, len, "error: %s is %g now, not %g (nothing written)", key, cur, o);
+        return;
+    }
+    mg_put(i, n);
+}
+
+static void sgmsave_cmd(char *res, size_t len)
+{
+    if (!ms_check() || !fx_ok()) {
+        snprintf(res, len, "error: live settings not available (other app version or switched off)");
+        return;
+    }
+    if (!mg_idle()) {
+        snprintf(res, len, "error: not while a print job is running");
+        return;
+    }
+    if (((int (*)(void))(uintptr_t)H_SAVEMACH)() != 0)
+        snprintf(res, len, "error: saving machine_param_ref.bin failed");
+}
+
+static int sgmall_json(char *buf, size_t len)
+{
+    int n;
+    if (!ms_check() || !fx_ok())
+        return 0;
+    n = snprintf(buf, len, ",\"mall\":[");
+    for (int i = 0; i < MG_N && n < (int)len - 24; i++)
+        n += snprintf(buf + n, len - (size_t)n, "%s%.9g", i ? "," : "", mg_get(i));
+    if (n < (int)len - 2)
+        n += snprintf(buf + n, len - (size_t)n, "]");
+    return n;
+}
+

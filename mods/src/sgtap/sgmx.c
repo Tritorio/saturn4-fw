@@ -426,6 +426,7 @@ static volatile unsigned mx_hb, mx_exps, mx_planned;     /* diagnostics: thread 
 
 static void *mx_thread(void *arg)
 {
+    prctl(PR_SET_NAME, (unsigned long)"sg-mx", 0, 0, 0);     /* the name shows in /proc/self/task/<tid>/comm and in threads.log */
     int seen = 0, idle = 0, in = 0, act_seen = 0, done_n = 0;
     (void)arg;
     mx_tid = (pid_t)syscall(SYS_gettid);

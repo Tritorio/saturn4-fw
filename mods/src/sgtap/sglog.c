@@ -11,7 +11,7 @@
  * - Per session: <csvdir>/<YYYYmmdd_HHMMSS>_<printfile>.csv (+ .txt with metadata),
  *   one row every 0.5 s:
  *     time_utc,t_s,layer,phase,g,g_min,g_max,
- *     tank_c,wait_s,wait_end,heat_w,cpu,rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,expo_file,expo_set,expo_used,z_ret_mm,z_step_um
+ *     tank_c,wait_s,wait_end,heat_w,cpu,rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,x_stop_deg,cap_trig_deg,cap_peak_g,expo_file,expo_set,expo_used,z_ret_mm,z_step_um
  *   value = raw/100 - zero (chitu's own units, same as its thresholds), zero = median
  *   of raw/100 over the 2 s before the session start. n = readings in the window.
  *   raw_min/raw_max = extremes of the window. g = (raw - ref) / k in grams, ref = mean
@@ -39,7 +39,7 @@
 
 #define CSV_TOTAL_MAX  (200u << 20)
 #define CSV_FILE_MAX   (50u << 20)
-#define HIST           4096           /* ~13.6 min of readings at 5 Hz (the Dynamic wait window has no 3 s limit any more; was 64 = ~12 s) */
+#define HIST           32768          /* ~13.6 min of readings at ~40 Hz (gauge 40 Hz; was 4096 = 13.6 min at 5 Hz: no 3 s limit on the Dynamic wait window). 512 KB */
 
 /* sgweb.c (live feed, tare), #included after this file */
 static void sgweb_session_start(void);
@@ -53,8 +53,12 @@ static void sgheat_tick(void);
 /* sgwait.c */
 static void sgwait_csv(char *buf, size_t len);
 static void sgtilt_csv(char *buf, size_t len);
+static int sgwait_total_layers(void);
+static void sgtilt_reltrace_flush(void);          /* sgtilt.c: release trace (sglog/reltrace/<job>.csv), writer thread */
+static void sgtilt_reltrace_close(void);
 static void sgexpo_csv(char *buf, size_t len);
 static void sgexpo_plan_csv(char *buf, size_t len);
+static const char *sgphase_app(const char *cur);    /* sgexpo.c: the CSV phase from the app's own flags */
 static void sgzmon_csv(char *buf, size_t len);
 static int sgsys_cpu(double *cpu);
 static int sgheat_out(void);
@@ -72,8 +76,9 @@ static int g_have;
 static int32_t g_last, w_min, w_max;
 static int w_n;
 static uint32_t g_crc_bad, g_frames;
-static struct { uint64_t ts; int32_t raw; } hist[HIST];
+static struct { uint64_t ts; int32_t raw; int32_t mn, mx; uint16_t cnt; } hist[HIST];   /* mn / mx / cnt: raw min / max / number of the board's conversions since the previous latch (sgsys.c sgpk_exchange; cnt 0 = none) */
 static unsigned hpos;
+static volatile int gpk_active;          /* sgsys.c: the board answers the peak-hold requests (the newest reading then waits up to 30 ms for its values) */
 /* the gauge readings for the tilt code (Dynamic lift, sgtilt.c): position counter, readings since a position, mean of the last n */
 static unsigned sg_hist_pos(void)
 {
@@ -84,18 +89,41 @@ static unsigned sg_hist_pos(void)
     return p;
 }
 
-static int sg_hist_since(unsigned *pos, int32_t *raw, int max)
+/* the readings since *pos (at most max, advances *pos) with their times (now_us clock); mn / mx / cnt (all three or none) = the board's peak-hold values */
+static int sg_hist_since_ts(unsigned *pos, int32_t *raw, uint64_t *ts, int max, int32_t *mn, int32_t *mx, uint16_t *cnt)
 {
     int n = 0;
     pthread_mutex_lock(&glock);
     if (hpos - *pos > HIST)
         *pos = hpos - HIST;
     while (*pos != hpos && n < max) {
-        raw[n++] = hist[*pos % HIST].raw;
+        if (mn && gpk_active && *pos == hpos - 1 && hist[*pos % HIST].cnt == 0 && now_us() - hist[*pos % HIST].ts < 30000u)
+            break;                              /* its peak-hold values are still on the way */
+        raw[n] = hist[*pos % HIST].raw;
+        ts[n] = hist[*pos % HIST].ts;
+        if (mn) {
+            mn[n] = hist[*pos % HIST].mn;
+            mx[n] = hist[*pos % HIST].mx;
+            cnt[n] = hist[*pos % HIST].cnt;
+        }
+        n++;
         (*pos)++;
     }
     pthread_mutex_unlock(&glock);
     return n;
+}
+
+/* the board's peak-hold values (sgsys.c, run by the app's gauge thread right after its reply) belong to the newest reading */
+static void sg_hist_attach_peak(int32_t mn, int32_t mx, unsigned cnt)
+{
+    pthread_mutex_lock(&glock);
+    if (hpos) {
+        unsigned k = (hpos - 1) % HIST;
+        hist[k].mn = mn;
+        hist[k].mx = mx;
+        hist[k].cnt = (uint16_t)(cnt > 65535u ? 65535u : cnt);
+    }
+    pthread_mutex_unlock(&glock);
 }
 
 static int sg_hist_mean(int n, double *mean)      /* 1 = ok (at least one reading) */
@@ -246,6 +274,8 @@ static void sglog_on_read(int fd, const unsigned char *p, size_t n)
                     g_frames++;
                     hist[hpos % HIST].ts = now_us();
                     hist[hpos % HIST].raw = v;
+                    hist[hpos % HIST].mn = hist[hpos % HIST].mx = 0;
+                    hist[hpos % HIST].cnt = 0;
                     hpos++;
                     glen -= 9;
                     memmove(gbuf, gbuf + 9, (size_t)glen);
@@ -313,11 +343,22 @@ static void retention(void)
     for (i = 0; i < n; i++) {
         snprintf(path, sizeof path, "%s/%s", sg_csvdir, ptr[i]);
         total += (unsigned long)file_size(path);
+        if (has_suffix(ptr[i], ".csv")) {                       /* its release trace (sglog/reltrace/<same name>) */
+            snprintf(path, sizeof path, "%s/reltrace/%s", sg_csvdir, ptr[i]);
+            if (file_size(path) > 0)
+                total += (unsigned long)file_size(path);
+        }
     }
     for (i = 0; i < n && total > CSV_TOTAL_MAX; i++) {
         snprintf(path, sizeof path, "%s/%s", sg_csvdir, ptr[i]);
         total -= (unsigned long)file_size(path);
         unlink(path);
+        if (has_suffix(ptr[i], ".csv")) {
+            snprintf(path, sizeof path, "%s/reltrace/%s", sg_csvdir, ptr[i]);
+            if (file_size(path) > 0)
+                total -= (unsigned long)file_size(path);
+            unlink(path);
+        }
     }
 }
 
@@ -348,7 +389,7 @@ static uint64_t s_wait0_us;     /* start of the first wait of the session (phase
 
 static void session_start(uint64_t start_us)
 {
-    int32_t v[64];                                /* the readings of 2 s (~10); not HIST: it is 4096 now */
+    int32_t v[64];                                /* the newest <= 64 of the readings of 2 s (~80 at 40 Hz, ~10 at 5 Hz); not HIST */
     int n = 0;
     s_active = 1;
     s_idle_tick = 0;
@@ -465,7 +506,7 @@ static void csv_open(void)
     csv_printf("units=value = raw/100 - zero (chitu sg units, e.g. probe ths 55, level 4000)\n");
     csv_printf("k=%.2f\ngrams=g = (raw - ref) / k, ref = zero*100 until calibrate ends\n", s_k);
     csv_printf("columns=time_utc,t_s,layer,phase,"
-               "g,g_min,g_max,tank_c,wait_s,wait_end,heat_w,cpu,rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,expo_file,expo_set,expo_used,z_ret_mm,z_step_um,t_wait_hms,heat_on\n");
+               "g,g_min,g_max,tank_c,wait_s,wait_end,heat_w,cpu,rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,x_stop_deg,cap_trig_deg,cap_peak_g,expo_file,expo_set,expo_used,z_ret_mm,z_step_um,t_wait_hms,heat_on\n");
     csv_printf("column_help:\n");
     for (unsigned i = 0; i < sizeof csv_cols / sizeof csv_cols[0]; i++)
         csv_printf("  %-10s = %s\n", csv_cols[i][0], csv_cols[i][1]);
@@ -475,7 +516,7 @@ static void csv_open(void)
     csv_fd = real_open(name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     csv_bytes = 0;
     csv_printf("time_utc,t_s,layer,phase,"
-               "g,g_min,g_max,tank_c,wait_s,wait_end,heat_w,cpu,rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,expo_file,expo_set,expo_used,z_ret_mm,z_step_um,t_wait_hms,heat_on\n");
+               "g,g_min,g_max,tank_c,wait_s,wait_end,heat_w,cpu,rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,x_stop_deg,cap_trig_deg,cap_peak_g,expo_file,expo_set,expo_used,z_ret_mm,z_step_um,t_wait_hms,heat_on\n");
     /* line 2: one quoted description per column; data starts on line 3 */
     for (unsigned i = 0; i < sizeof csv_cols / sizeof csv_cols[0]; i++)
         csv_printf("%s\"%s\"", i ? "," : "", csv_cols[i][1]);
@@ -504,6 +545,8 @@ static void calib_done(void)
 
 static void session_end(void)
 {
+    sgtilt_reltrace_flush();
+    sgtilt_reltrace_close();
     if (csv_fd >= 0)
         real_close(csv_fd);
     csv_fd = -1;
@@ -517,6 +560,7 @@ static void csv_row(void)
     char ts[32], layer[12], tank[16] = "", wait[40], cpu[12] = "", tilt[96], expo[48], zmon[40], thms[16] = ",";
     double cp;
     double tc;
+    const char *ph;
     struct timespec rt;
     struct tm tm;
     uint64_t now = now_us();
@@ -564,13 +608,15 @@ static void csv_row(void)
     }
     if (sgsys_cpu(&cp))
         snprintf(cpu, sizeof cpu, "%.1f", cp);
+    ph = sgphase_app(s_phase);                    /* exposure / rest from the app's flags: the log lines can reach the file seconds late */
     if (have)
         csv_printf("%s.%03ld,%.3f,%s,%s,%.1f,%.1f,%.1f,%s%s,%s%s%s%s%s,%d\n", ts,
-                   rt.tv_nsec / 1000000, (now - s_start_us) / 1e6, layer, s_phase,
+                   rt.tv_nsec / 1000000, (now - s_start_us) / 1e6, layer, ph,
                    (last - s_ref) / s_k, (mn - s_ref) / s_k, (mx - s_ref) / s_k, tank, wait, cpu, tilt, expo, zmon, thms, sgheat_out());
     else
         csv_printf("%s.%03ld,%.3f,%s,%s,,,,%s%s,%s%s%s%s%s,%d\n", ts, rt.tv_nsec / 1000000,
-                   (now - s_start_us) / 1e6, layer, s_phase, tank, wait, cpu, tilt, expo, zmon, thms, sgheat_out());
+                   (now - s_start_us) / 1e6, layer, ph, tank, wait, cpu, tilt, expo, zmon, thms, sgheat_out());
+    sgtilt_reltrace_flush();
 }
 
 /* ---- app log follower (writer thread only) ---- */
@@ -706,7 +752,14 @@ static void log_line(char *l)
     } else if (strstr(m, "lifting = 2")) {
         set_phase("drop");
     } else if (strstr(m, "lifting = 3")) {
+        int nl;
         set_phase("settle");
+        /* the last layer's lift / return cycle is over: the log ends here, not at the end of the print sequence that follows */
+        nl = sgwait_total_layers();
+        if (nl > 0 && s_layer + 1 >= nl) {
+            csv_row();
+            session_end();
+        }
     }
 }
 

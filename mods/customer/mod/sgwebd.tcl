@@ -27,10 +27,11 @@
 #   POST /api/machine     body "<label>\n<name value>\n..." (settings of machlib.tcl mach_keys, ints in range):
 #                          backup of the saved machine settings file (last 10 in sglog/machine_backups/), the
 #                          values patched into it, its CRC recomputed, written + read back -> {"ok":true,"n":..,"backup":".."}
+#   POST /api/machine/backup body "<label>": copy of the saved file into sglog/machine_backups (generic apply)
 #   POST /api/machine/restore  body "<backup file name>": the backup (CRC checked) becomes the saved file
 #   POST /api/machine/delete body "<backup file name>": deletes that backup from sglog/machine_backups
 #   POST /api/tldel        body "<job log name>\n...": deletes only the time-lapse of those jobs (the logs stay)
-#   POST /api/logdel       body "<job log name>\n...": deletes job logs (<date>_<name>.csv / boot<n>_<name>.csv)
+#   POST /api/logdel       body "<job log name>\n...": deletes job logs (<date>_<name>.csv / boot<n>_<name>.csv) and their reltrace/<same name> files
 #   POST /api/wtdel        body "<wait test log name>\n...": deletes sglog/waittest/waittest_<h>mm_<date>_<time>.csv (not the one being written)
 #                          and their .txt, never the running job's; tilt_*.csv are not touched
 #   (cmd "mset NAME OLD NEW" = one live machine setting, libsgtap sgmach.c)
@@ -453,12 +454,18 @@ proc handle {c method path query host body origin} {
                 foreach mxt [lrange [split $cmd " "] 2 5] { if {$mxt < 0.1} { return [err $c 400 "bad command"] } }
             } elseif {[regexp {^tiltmode [01]$} $cmd]} {
             } elseif {[regexp {^wtest (stop|start [0-9]{1,2}(\.[0-9]{1,3})? [1-9][0-9]{0,2})$} $cmd]} {
+            } elseif {[regexp {^ztest (stop|start( [0-9]{1,3}( [0-9]{1,3})?)?)$} $cmd]} {
             } elseif {[regexp {^xmove ([0-9]{1,3})(\.[0-9])?$} $cmd -> xi xd]} {
                 if {$xi > 140 || ($xi == 140 && $xd ne "" && $xd ne ".0")} { return [err $c 400 "bad command"] }
             } elseif {[regexp {^dynlift ([01]) ([0-9]{3,5}) ([0-9]{2,5}) ([0-9]{1,2}) ([0-9]{1,3})( ([0-9]{1,6}))?$} $cmd -> dlo dll dlw dls dlf dlx dlst]} {
                 if {$dll < 100 || $dll > 20000 || $dlw < 50 || $dlw >= $dll || $dls < 1 || $dls > 90 || $dlf < 1 || $dlf > 100} { return [err $c 400 "bad command"] }
                 if {$dlst ne "" && ([scan $dlst %d dlsn] != 1 || $dlsn < 1 || $dlsn > 100000)} { return [err $c 400 "bad command"] }
             } elseif {$cmd eq "dynlift reset"} {
+            } elseif {[regexp {^cap ([01]) ([0-9]{2,3}) ([0-9]{1,2}) ([0-9]{1,4}) ([0-9]{1,2}) ([0-9]{2,4})( ([0-9]{1,3})( ([0-9]{1,6})( ([0-9]{1,3}))?)?)?$} $cmd -> cpo cpf cpm cpp cpr cpw - cpa - cps - cpx]} {
+                if {$cpf < 10 || $cpf > 120 || $cpm > 30 || $cpp < 5 || $cpp > 2000 || $cpr < 5 || $cpr > 95 || $cpw < 50 || $cpw > 2000} { return [err $c 400 "bad command"] }
+                if {$cpa ne "" && ($cpa < 5 || $cpa > $cpf)} { return [err $c 400 "bad command"] }
+                if {$cps ne "" && ([scan $cps %d cpsn] != 1 || $cpsn < 1 || $cpsn > 100000)} { return [err $c 400 "bad command"] }
+                if {$cpx ne "" && ($cpx < $cpf || $cpx > 140)} { return [err $c 400 "bad command"] }
             } elseif {[regexp {^gsync ([01] [01] [0-9]{1,3}|search)$} $cmd]} {
             } elseif {[regexp {^(slowlayers|tilt2|joblog) [01]$} $cmd]} {
             } elseif {[regexp {^slowbeep (0|1|test)$} $cmd]} {
@@ -600,6 +607,13 @@ proc handle {c method path query host body origin} {
             log "machine settings: [expr {[llength $pairs] / 2}] changed ($pairs), backup $bak"
             reply $c 200 "{\"ok\":true,\"n\":[expr {[llength $pairs] / 2}],\"backup\":\"$bak\"}"
         }
+        "POST /api/machine/backup" {
+            lassign [mach_read $mfile] ok json crc
+            if {!$ok} { return [err $c 400 "the saved settings file is not valid, no backup made"] }
+            set bak [mach_backup [string trim $body]]
+            log "machine settings: backup $bak"
+            reply $c 200 "{\"ok\":true,\"backup\":\"$bak\"}"
+        }
         "POST /api/machine/restore" {
             set name [string trim $body]
             if {![regexp {^[0-9]{8}_[0-9]{6}_[A-Za-z0-9_-]{0,40}\.bin$} $name]} { return [err $c 400 "bad backup name"] }
@@ -664,6 +678,7 @@ proc handle {c method path query host body origin} {
                 }
                 file delete $csvdir/$name
                 file delete $csvdir/[file rootname $name].txt
+                file delete $csvdir/reltrace/$name
                 file delete $csvdir/[file rootname $name].h264
                 file delete /media/mmcblk0p3/.timelapse/[file rootname $name].h264
                 incr n
@@ -719,7 +734,7 @@ proc handle {c method path query host body origin} {
             reply $c 200 "{\"ok\":true,\"id\":\"[send_cmd "k $k"]\"}"
         }
         default {
-            if {$path in {/ /index.html /api/ping /api/stock/check /api/stock/restore /api/password /api/cmd /api/calib /api/slow /api/slowdel /api/resin /api/resindel /api/fprof /api/profdel /api/flex /api/machine /api/machine/restore /api/machine/delete /api/logdel /api/tldel /api/clock}} {
+            if {$path in {/ /index.html /api/ping /api/stock/check /api/stock/restore /api/password /api/cmd /api/calib /api/slow /api/slowdel /api/resin /api/resindel /api/fprof /api/profdel /api/flex /api/machine /api/machine/backup /api/machine/restore /api/machine/delete /api/logdel /api/tldel /api/clock}} {
                 err $c 405 "method not allowed"
             } else {
                 err $c 404 "not found"

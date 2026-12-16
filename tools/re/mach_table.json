@@ -1,0 +1,1087 @@
+[
+{
+"key": "I0 A0 B",
+"off": 16,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 B%f"
+},
+{
+"key": "I0 A0 C",
+"off": 20,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 C%f"
+},
+{
+"key": "I0 A0 D",
+"off": 24,
+"kind": "f64",
+"conv": "%.12lf",
+"fmt": "M5000 I0 A0 D%.12lf"
+},
+{
+"key": "I0 A0 E",
+"off": 32,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A0 E%d"
+},
+{
+"key": "I0 A0 F",
+"off": 36,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A0 F%d"
+},
+{
+"key": "I0 A0 S",
+"off": 44,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A0 S%d"
+},
+{
+"key": "I0 A0 P",
+"off": 48,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 P%f"
+},
+{
+"key": "I0 A0 R",
+"off": 52,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 R%f"
+},
+{
+"key": "I0 A0 T",
+"off": 56,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 T%f"
+},
+{
+"key": "I0 A0 X",
+"off": 60,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 X%f"
+},
+{
+"key": "I0 A0 Y",
+"off": 64,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A0 Y%f"
+},
+{
+"key": "I0 A0 Z",
+"off": 68,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A0 Z%d"
+},
+{
+"key": "I5 A0 B",
+"off": 40,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I5 A0 B%d"
+},
+{
+"key": "I5 A0 C",
+"off": 41,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I5 A0 C%d"
+},
+{
+"key": "I5 A0 D",
+"off": 72,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I5 A0 D%f"
+},
+{
+"key": "I5 A0 E",
+"off": 76,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I5 A0 E%f"
+},
+{
+"key": "I6 C",
+"off": 264,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I6 C%f"
+},
+{
+"key": "I6 D",
+"off": 268,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I6 D%f"
+},
+{
+"key": "I6 E",
+"off": 148,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I6 E%f"
+},
+{
+"key": "I6 P",
+"off": 259,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I6 P%d"
+},
+{
+"key": "I6 R",
+"off": 260,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I6 R%d"
+},
+{
+"key": "I7 E",
+"off": 408,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 E%d"
+},
+{
+"key": "I7 F",
+"off": 416,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 F%d"
+},
+{
+"key": "I7 S",
+"off": 412,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 S%d"
+},
+{
+"key": "I7 P",
+"off": 420,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 P%d"
+},
+{
+"key": "I7 R",
+"off": 424,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 R%d"
+},
+{
+"key": "I7 T",
+"off": 428,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 T%d"
+},
+{
+"key": "I7 X",
+"off": 432,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I7 X%f"
+},
+{
+"key": "I7 Y",
+"off": 436,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I7 Y%f"
+},
+{
+"key": "I7 Z",
+"off": 440,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I7 Z%f"
+},
+{
+"key": "I0 A1 B",
+"off": 88,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 B%f"
+},
+{
+"key": "I0 A1 C",
+"off": 92,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 C%f"
+},
+{
+"key": "I0 A1 D",
+"off": 96,
+"kind": "f64",
+"conv": "%.12lf",
+"fmt": "M5000 I0 A1 D%.12lf"
+},
+{
+"key": "I0 A1 E",
+"off": 104,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A1 E%d"
+},
+{
+"key": "I0 A1 F",
+"off": 108,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A1 F%d"
+},
+{
+"key": "I0 A1 S",
+"off": 116,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A1 S%d"
+},
+{
+"key": "I0 A1 P",
+"off": 120,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 P%f"
+},
+{
+"key": "I0 A1 R",
+"off": 124,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 R%f"
+},
+{
+"key": "I0 A1 T",
+"off": 128,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 T%f"
+},
+{
+"key": "I0 A1 X",
+"off": 132,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 X%f"
+},
+{
+"key": "I0 A1 Y",
+"off": 136,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I0 A1 Y%f"
+},
+{
+"key": "I0 A1 Z",
+"off": 140,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I0 A1 Z%d"
+},
+{
+"key": "I5 A1 B",
+"off": 112,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I5 A1 B%d"
+},
+{
+"key": "I5 A1 C",
+"off": 113,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I5 A1 C%d"
+},
+{
+"key": "I200 A",
+"off": 272,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 A%f"
+},
+{
+"key": "I200 B",
+"off": 276,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 B%f"
+},
+{
+"key": "I200 C",
+"off": 280,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 C%f"
+},
+{
+"key": "I200 D",
+"off": 284,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 D%f"
+},
+{
+"key": "I200 E",
+"off": 288,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 E%f"
+},
+{
+"key": "I200 F",
+"off": 292,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 F%f"
+},
+{
+"key": "I200 S",
+"off": 296,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 S%f"
+},
+{
+"key": "I200 P",
+"off": 300,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 P%f"
+},
+{
+"key": "I200 R",
+"off": 304,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 R%f"
+},
+{
+"key": "I200 T",
+"off": 308,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 T%f"
+},
+{
+"key": "I200 X",
+"off": 312,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 X%f"
+},
+{
+"key": "I200 Y",
+"off": 316,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I200 Y%f"
+},
+{
+"key": "I201 A",
+"off": 320,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I201 A%d"
+},
+{
+"key": "I201 B",
+"off": 321,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I201 B%d"
+},
+{
+"key": "I201 E",
+"off": 324,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I201 E%d"
+},
+{
+"key": "I210 A",
+"off": 328,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 A%f"
+},
+{
+"key": "I210 B",
+"off": 332,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 B%f"
+},
+{
+"key": "I210 C",
+"off": 336,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 C%f"
+},
+{
+"key": "I210 D",
+"off": 340,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 D%f"
+},
+{
+"key": "I210 E",
+"off": 344,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 E%f"
+},
+{
+"key": "I210 F",
+"off": 348,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 F%f"
+},
+{
+"key": "I210 S",
+"off": 352,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 S%f"
+},
+{
+"key": "I210 P",
+"off": 356,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 P%f"
+},
+{
+"key": "I210 R",
+"off": 360,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 R%f"
+},
+{
+"key": "I210 T",
+"off": 364,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 T%f"
+},
+{
+"key": "I210 X",
+"off": 368,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 X%f"
+},
+{
+"key": "I210 Y",
+"off": 372,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I210 Y%f"
+},
+{
+"key": "I211 A",
+"off": 376,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I211 A%d"
+},
+{
+"key": "I211 B",
+"off": 377,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I211 B%d"
+},
+{
+"key": "I211 E",
+"off": 380,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I211 E%d"
+},
+{
+"key": "I201 C",
+"off": 384,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I201 C%f"
+},
+{
+"key": "I201 D",
+"off": 388,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I201 D%f"
+},
+{
+"key": "I202 A",
+"off": 392,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I202 A%f"
+},
+{
+"key": "I1 A",
+"off": 160,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 A%f"
+},
+{
+"key": "I1 B",
+"off": 164,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 B%f"
+},
+{
+"key": "I1 C",
+"off": 168,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I1 C%d"
+},
+{
+"key": "I1 D",
+"off": 172,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 D%f"
+},
+{
+"key": "I1 E",
+"off": 176,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 E%f"
+},
+{
+"key": "I1 F",
+"off": 180,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I1 F%d"
+},
+{
+"key": "I1 S",
+"off": 184,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 S%f"
+},
+{
+"key": "I1 P",
+"off": 188,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 P%f"
+},
+{
+"key": "I1 R",
+"off": 192,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I1 R%d"
+},
+{
+"key": "I1 T",
+"off": 196,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I1 T%f"
+},
+{
+"key": "I2 B",
+"off": 204,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I2 B%d"
+},
+{
+"key": "I2 C",
+"off": 208,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I2 C%d"
+},
+{
+"key": "I2 D",
+"off": 212,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I2 D%d"
+},
+{
+"key": "I2 E",
+"off": 216,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I2 E%d"
+},
+{
+"key": "I3 B",
+"off": 241,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I3 B%d"
+},
+{
+"key": "I3 C",
+"off": 242,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I3 C%d"
+},
+{
+"key": "I4 B",
+"off": 224,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I4 B%d"
+},
+{
+"key": "I4 C",
+"off": 228,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I4 C%d"
+},
+{
+"key": "I4 D",
+"off": 232,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I4 D%d"
+},
+{
+"key": "I4 E",
+"off": 236,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I4 E%d"
+},
+{
+"key": "I4 S",
+"off": 244,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I4 S%d"
+},
+{
+"key": "I7 A",
+"off": 396,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 A%d"
+},
+{
+"key": "I7 B",
+"off": 400,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I7 B%d"
+},
+{
+"key": "I7 C",
+"off": 401,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I7 C%d"
+},
+{
+"key": "I7 D",
+"off": 404,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I7 D%d"
+},
+{
+"key": "I4 P",
+"off": 444,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I4 P%d"
+},
+{
+"key": "I4 R",
+"off": 445,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I4 R%d"
+},
+{
+"key": "I4 T",
+"off": 448,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I4 T%f"
+},
+{
+"key": "I4 X",
+"off": 452,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I4 X%f"
+},
+{
+"key": "I4 Y",
+"off": 456,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I4 Y%f"
+},
+{
+"key": "I8 A",
+"off": 460,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I8 A%d"
+},
+{
+"key": "I8 B",
+"off": 464,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I8 B%d"
+},
+{
+"key": "I203 B",
+"off": 472,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I203 B%f"
+},
+{
+"key": "I203 C",
+"off": 476,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I203 C%d"
+},
+{
+"key": "I203 D",
+"off": 480,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I203 D%d"
+},
+{
+"key": "I203 E",
+"off": 484,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I203 E%d"
+},
+{
+"key": "I204 A",
+"off": 500,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 A%f"
+},
+{
+"key": "I204 B",
+"off": 504,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 B%f"
+},
+{
+"key": "I204 C",
+"off": 508,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 C%f"
+},
+{
+"key": "I204 D",
+"off": 512,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 D%f"
+},
+{
+"key": "I204 E",
+"off": 516,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I204 E%d"
+},
+{
+"key": "I204 S",
+"off": 520,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 S%f"
+},
+{
+"key": "I204 P",
+"off": 524,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 P%f"
+},
+{
+"key": "I204 R",
+"off": 528,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I204 R%f"
+},
+{
+"key": "I205 A",
+"off": 532,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I205 A%f"
+},
+{
+"key": "I205 B",
+"off": 536,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I205 B%f"
+},
+{
+"key": "I205 C",
+"off": 540,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I205 C%f"
+},
+{
+"key": "I205 D",
+"off": 544,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I205 D%f"
+},
+{
+"key": "I205 E",
+"off": 548,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I205 E%d"
+},
+{
+"key": "I206 C",
+"off": 560,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I206 C%d"
+},
+{
+"key": "I206 D",
+"off": 580,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I206 D%d"
+},
+{
+"key": "I206 E",
+"off": 576,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I206 E%d"
+},
+{
+"key": "I206 F",
+"off": 568,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I206 F%d"
+},
+{
+"key": "I206 S",
+"off": 572,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I206 S%d"
+},
+{
+"key": "I208 A",
+"off": 586,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I208 A%d"
+},
+{
+"key": "I208 B",
+"off": 588,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I208 B%f"
+},
+{
+"key": "I209 A",
+"off": 592,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I209 A%d"
+},
+{
+"key": "I209 B",
+"off": 596,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I209 B%f"
+},
+{
+"key": "I209 C",
+"off": 600,
+"kind": "f32",
+"conv": "%f",
+"fmt": "M5000 I209 C%f"
+},
+{
+"key": "I209 D",
+"off": 604,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I209 D%d"
+},
+{
+"key": "I209 E",
+"off": 616,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I209 E%d"
+},
+{
+"key": "I209 F",
+"off": 617,
+"kind": "u8",
+"conv": "%d",
+"fmt": "M5000 I209 F%d"
+},
+{
+"key": "I215 A",
+"off": 644,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I215 A%d"
+},
+{
+"key": "I215 B",
+"off": 648,
+"kind": "f64",
+"conv": "%f",
+"fmt": "M5000 I215 B%f"
+},
+{
+"key": "I215 C",
+"off": 656,
+"kind": "f64",
+"conv": "%f",
+"fmt": "M5000 I215 C%f"
+},
+{
+"key": "I215 D",
+"off": 664,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I215 D%d"
+},
+{
+"key": "I215 E",
+"off": 672,
+"kind": "f64",
+"conv": "%f",
+"fmt": "M5000 I215 E%f"
+},
+{
+"key": "I215 Z",
+"off": 680,
+"kind": "f64",
+"conv": "%f",
+"fmt": "M5000 I215 Z%f"
+},
+{
+"key": "I215 F",
+"off": 688,
+"kind": "f64",
+"conv": "%f",
+"fmt": "M5000 I215 F%f"
+},
+{
+"key": "I215 X",
+"off": 696,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I215 X%d"
+},
+{
+"key": "I215 Y",
+"off": 700,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I215 Y%d"
+},
+{
+"key": "I212 A",
+"off": 620,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I212 A%d"
+},
+{
+"key": "I212 B",
+"off": 624,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I212 B%d"
+},
+{
+"key": "I212 C",
+"off": 628,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I212 C%d"
+},
+{
+"key": "I212 D",
+"off": 632,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I212 D%d"
+},
+{
+"key": "I212 E",
+"off": 636,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I212 E%d"
+},
+{
+"key": "I209 S",
+"off": 608,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I209 S%d"
+},
+{
+"key": "I209 P",
+"off": 612,
+"kind": "i32",
+"conv": "%d",
+"fmt": "M5000 I209 P%d"
+}
+]

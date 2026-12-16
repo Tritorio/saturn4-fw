@@ -14,6 +14,22 @@ Android, iOS), at `http://<printer-ip>/`.
 > Elegoo firmware**: you download the official V1.5.9 yourself and build the image on your own
 > computer. Use it at your own risk (GPL-3.0, no warranty). Read [Safety](#safety) first.
 
+## New in V1.1.5
+
+**Dynamic Tilt Travel** stops the tilt early once the layer has separated, instead of always running the whole release. You set a minimum and maximum angle, a margin, a force threshold and the first layer where it acts. The aim is faster prints, and it can be used together with
+*Custom speeds* in the Tilt speed card.
+
+![Dynamic Tilt Travel card](docs/screenshots/dynamic_tilt_travel.png)
+
+**Force views** open from any job in the print history, in a new window: force over the whole print, the plateau per layer, force against tilt angle with the trigger point, and a per-layer table. They help you identify when each layer
+separates and set the rules for Dynamic Tilt Travel for faster print speeds.
+
+![Job history with the Force views button](docs/screenshots/history_force_views.png)
+
+![Force views](docs/screenshots/force_views.png)
+
+Both were developed with the gauge board at 640 Hz, which the build does **not** include by itself: see [Gauge board at 640 Hz](docs/BUILDING.md#gauge-board-at-640-hz-optional).
+
 ## Screenshots
 
 The dashboard in the dark theme (default) and the light theme, during a print with the camera live view on:
@@ -29,9 +45,9 @@ changes the printer needs the printer password).
 
 | Area | Features |
 |---|---|
-| **Force** | Live build-plate force (grams), per-print CSV job logs, calibration wizard, auto-tare, peel peak per layer |
+| **Force** | Live build-plate force (grams), *Force views* per job, per-print CSV job logs, calibration wizard, auto-tare, peel peak per layer |
 | **Waits** | *Dynamic wait*: start the exposure when the resin has settled instead of after the slicer's fixed wait; *Wait & heat*; *gauge sync* |
-| **Tilt** | Custom tilt speeds, a fix for the two-stage release/return bug, *Dynamic lift* (adaptive peel speed), slow layers per file, tilt-move test tool |
+| **Tilt** | Custom tilt speeds, a fix for the two-stage release/return bug, *Dynamic Tilt Travel* (stop the release once the layer has separated), *Peel Force Moderator* (adaptive peel speed), slow layers per file, tilt-move test tool |
 | **Exposure** | Manual exposure override (with or without a running job), *Multi Exposure* (own UV time per screen quadrant, for test prints), Z monitor (plate height per layer, for variable layer height prints) |
 | **Heating** | Resin pre-heat, heating during print, optional plate move into the resin |
 | **Printer set-up** | Flex-plate compensation (writes the whole set of Z values), machine-settings file upload with backups, settings profiles per print file |

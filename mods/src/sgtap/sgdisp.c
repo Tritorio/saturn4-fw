@@ -265,6 +265,7 @@ static void dsp_sq_note(void)
 /* the sequence: UV off -> swap -> UV on -> wait to an absolute deadline; the UV-on time is measured around the two pwm calls */
 static void *dsp_sq_thread(void *arg)
 {
+    prctl(PR_SET_NAME, (unsigned long)"sg-dsp", 0, 0, 0);     /* the name shows in /proc/self/task/<tid>/comm and in threads.log */
     char path[200], res[120];
     (void)arg;
     for (int i = 0; i < dsp_sqn && !dsp_sqabort; i++) {

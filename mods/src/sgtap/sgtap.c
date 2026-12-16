@@ -38,6 +38,7 @@
 #include <errno.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -172,10 +173,12 @@ static int matches(const char *path)
 #include "sgweb.c"
 #include "sgwait.c"
 #include "sgexpo.c"
+#include "sgzlift.c"
 #include "sgzmon.c"
 #include "sgdl.c"
 #include "sgtilt.c"
 #include "sgwtest.c"
+#include "sgztest.c"
 #include "sgsys.c"
 #include "sgmach.c"
 #ifdef SGTAP_AA
@@ -419,6 +422,7 @@ static void drain(void)
 
 static void *writer(void *arg)
 {
+    prctl(PR_SET_NAME, (unsigned long)"sg-writer", 0, 0, 0);     /* the name shows in /proc/self/task/<tid>/comm and in threads.log */
     char flag[160];
     struct timespec next;
     (void)arg;

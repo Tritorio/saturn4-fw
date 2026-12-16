@@ -41,6 +41,8 @@
 #define W_PPTR     0x2eb6d8u   /* -> print struct P */
 #define W_HDR      0x108       /* P+0x108 -> file header: +0x1004 res x, +0x1008 res y,
                                   +0x1010 layers, +0x1028 total height (float) */
+/* the print file's layer count (file header +0x1010), 0 = not known (no print / unknown app version) */
+static int sgwait_total_layers(void);
 #define W_BOTDEF   3           /* bottom layers when the print file does not tell */
 #define W_STATE    0x30b
 #define W_EXPO     0x30c       /* 1 = exposing */
@@ -90,9 +92,28 @@ static struct { double min2; int n; double grad2, win2; int ng; } wm2 = {1.0, 0,
 
 
 static int w_ok;                       /* code verified */
+
+static int sgwait_total_layers(void)
+{
+    uintptr_t P, H;
+    unsigned n;
+    if (!w_ok)
+        return 0;
+    P = HW(W_PPTR);
+    if (P < 0x100000u || P > 0x10000000u || (P & 3))
+        return 0;
+    H = HW(P + W_HDR);
+    if (H < 0x100000u || H > 0x10000000u || (H & 3))
+        return 0;
+    n = HW(H + 0x1010);
+    return n >= 1 && n <= 100000 ? (int)n : 0;
+}
 static void sgexpo_step(uintptr_t P, uint64_t now_ms);   /* sgexpo.c */
 static void sgexpo_idle(uint64_t now_ms);
 static void sgexpo_init(void);
+static void sgzl_step(uintptr_t P, uint64_t now_ms);   /* sgzlift.c */
+static void sgzl_idle(uint64_t now_ms);
+static void sgzl_init(void);
 static void sgzmon_step(uintptr_t P, uint64_t now_ms);   /* sgzmon.c */
 static void sgzmon_idle(uint64_t now_ms);
 static void sgzmon_init(void);
@@ -1093,9 +1114,11 @@ static void sgtl_cmd(const char *c, char *res, size_t len)
 }
 
 static void sgwtest_poll(void);
+static void sgztest_poll(void);
 
 static void *wait_thread(void *arg)
 {
+    prctl(PR_SET_NAME, (unsigned long)"sg-wait", 0, 0, 0);     /* the name shows in /proc/self/task/<tid>/comm and in threads.log */
     struct timespec next;
     (void)arg;
     clock_gettime(CLOCK_MONOTONIC, &next);
@@ -1108,6 +1131,7 @@ static void *wait_thread(void *arg)
             if (wc.active)
                 finish_wait(0, now_ms);
             sgexpo_idle(now_ms);
+            sgzl_idle(now_ms);
             sgzmon_idle(now_ms);
         } else {
             int st = HB(P + W_STATE);
@@ -1182,9 +1206,11 @@ static void *wait_thread(void *arg)
             if (wc.active)
                 step_wait(P, now_ms);
             sgexpo_step(P, now_ms);
+            sgzl_step(P, now_ms);
             sgzmon_step(P, now_ms);
         }
         sgwtest_poll();                           /* Wait Times Testing sequencer (sgwtest.c), 20 Hz */
+        sgztest_poll();                           /* Z step test (sgztest.c), 20 Hz */
         next.tv_nsec += 50000000;                 /* 20 Hz */
         if (next.tv_nsec >= 1000000000) {
             next.tv_nsec -= 1000000000;
@@ -1205,6 +1231,7 @@ static void sgwait_init(void)
             return;
     w_ok = 1;
     sgexpo_init();
+    sgzl_init();
     sgzmon_init();
     sgmx_init();
 }

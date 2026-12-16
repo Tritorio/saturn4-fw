@@ -125,7 +125,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#waitheat">Wait &amp; heat</a></li>
     <li><a href="#gaugesync">Gauge sync</a></li>
     <li><a href="#tilt">Tilt speed</a></li>
-    <li><a href="#dynlift">Dynamic lift</a></li>
+    <li><a href="#dynlift">Peel Force Moderator</a></li>
     <li><a href="#slow">Slow layers</a></li>
     <li><a href="#files">Files</a></li>
     <li><a href="#settings">Settings and profiles</a></li>
@@ -258,7 +258,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <dl class="kv">
     <dt>Heating</dt><dd>Pre-heat (with <i>Resin mixing</i>, section 29) and Heating during print (with <i>Wait &amp; heat</i>).</dd>
     <dt>Exposure</dt><dd><b>Manual Exposure</b>: on while a bottom or normal exposure time set from the dashboard is armed or in force (section 22). Switching it off puts the file's times back; it works with or without a print job. <b>Multi Exposure</b>: own UV time per screen quadrant (section 23); the two exclude each other.</dd>
-    <dt>Tilt</dt><dd>Tilt Custom Speed, Dynamic wait, Dynamic lift, Slow layers (with <i>Beep before slow layers</i>).</dd>
+    <dt>Tilt</dt><dd>Tilt Custom Speed, Dynamic wait, Peel Force Moderator, Slow layers (with <i>Beep before slow layers</i>).</dd>
   </dl>
   <p>The two-stage fix and the gauge sync have no row: the fix is always on and the gauge sync is on by default (its switch is in its card). The name of a row opens its card; Flex Plate, Tilt Move and Z monitor have no row (Flex Plate opens from the Settings card, the other two from the Developer card).</p>
 </section>
@@ -284,7 +284,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 <section class="s" id="force">
   <div class="eyebrow">8 · Dashboard</div>
   <h2>Force monitor</h2>
-  <figure class="shot"><img src="manual_img/force.webp" width="592" height="705" alt="Force card with the live force in grams, job peak, job min and phase, the dynamic wait status, the force chart with the vat temperature, Auto-tare when idle and the buttons Dynamic wait, Gauge sync, Dynamic lift, Tare and Calibrate" loading="lazy"><figcaption>The Force card while idle. Dynamic wait and Dynamic lift are green because both are on.</figcaption></figure>
+  <figure class="shot"><img src="manual_img/force.webp" width="592" height="705" alt="Force card with the live force in grams, job peak, job min and phase, the dynamic wait status, the force chart with the vat temperature, Auto-tare when idle and the buttons Dynamic wait, Gauge sync, Peel Force Moderator, Tare and Calibrate" loading="lazy"><figcaption>The Force card while idle. Dynamic wait and Peel Force Moderator are green because both are on.</figcaption></figure>
   <div class="why"><div class="eyebrow">Why it exists</div>
     <p>Peel force and the time the resin needs to settle were invisible on the stock printer. Measuring them shows which layers are risky and how much each setting helps, and it is the basis of the dynamic wait and the dynamic lift. The tare in the wait removes the slow drift of the zero during a long print, so each layer's peel is measured from its own baseline.</p>
   </div>
@@ -295,7 +295,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><b>Chart</b> of the last 30 s, 2 min or 10 min: force in green on the left axis, vat temperature on the right axis (0–50 °C). Hover or tap for exact values.</li>
     <li><b>Auto-tare when idle</b>: with no print for 10 s the zero follows the sensor every 10 s, but only when the last 10 s are steady and within 25 g of the current zero. A weight on the plate is therefore never tared away.</li>
     <li><b>Tare</b> (green when on) switches on <i>tare in the wait</i>: in every wait after retract, once the force has settled, the zero moves to that settled level. It works with or without the dynamic wait.</li>
-    <li>The buttons <b>Dynamic wait</b> and <b>Dynamic lift</b> open their cards and are green while the feature is on; <b>Gauge sync</b> and <b>Calibrate</b> open theirs. Cards opened from here stack below in click order, the last on top.</li>
+    <li>The buttons <b>Dynamic wait</b> and <b>Peel Force Moderator</b> open their cards and are green while the feature is on; <b>Gauge sync</b> and <b>Calibrate</b> open theirs. Cards opened from here stack below in click order, the last on top.</li>
   </ul>
   <figure class="shot"><img src="manual_img/stages.webp" width="592" height="729" alt="Force card with the Show stages switch on, the chart shaded by print stage" loading="lazy"><figcaption>The Force card with Show stages on: each stage of a layer is shaded behind the force line.</figcaption></figure>
   <h3>Show stages</h3>
@@ -374,7 +374,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 <section class="s" id="gaugesync">
   <div class="eyebrow">12 · Print · Force card</div>
   <h2>Gauge sync</h2>
-  <figure class="shot"><img src="manual_img/gaugesync.webp" width="592" height="414" alt="Gauge sync card with the sync switch, the find the best offset automatically switch, phase offset, gauge poll and cost tiles, Search again and Apply buttons" loading="lazy"><figcaption>The Gauge sync card: sync on, automatic search on, offset 74 ms. The search is paused while Dynamic lift is on.</figcaption></figure>
+  <figure class="shot"><img src="manual_img/gaugesync.webp" width="592" height="414" alt="Gauge sync card with the sync switch, the find the best offset automatically switch, phase offset, gauge poll and cost tiles, Search again and Apply buttons" loading="lazy"><figcaption>The Gauge sync card: sync on, automatic search on, offset 74 ms. The search is paused while Peel Force Moderator is on.</figcaption></figure>
   <div class="why"><div class="eyebrow">Why it exists</div>
     <p>The app reads the force gauge every 196.7 ms, while a peel pulse is only about 0.27 s wide. The logged peel peak therefore depends on where the readings fall (up to about ±12 %), and with a constant layer period the error beats about every 2.5 minutes. Syncing the release to the gauge makes every layer be read at the same instants, so the logged peaks are comparable from layer to layer.</p>
   </div>
@@ -383,7 +383,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt>Sync the release to the gauge reading</dt><dd>On by default.</dd>
     <dt>Find the best offset automatically</dt><dd>From release 3 of a job, 17 releases: one trial offset (poll interval ÷ 8 apart) on every second layer, reference layers in between. The offset with the highest logged peak relative to its neighbours is kept if it wins by more than 3 %. <b>Search again</b> repeats it.</dd>
     <dt>Phase offset</dt><dd>The offset in ms; editable only when the automatic search is off.</dd>
-    <dt>Search paused</dt><dd>While Dynamic lift is on the search does not run (Dynamic lift changes the start speed from layer to layer, which the comparison cannot tolerate): the offset stays as it is, and the search runs again, once per job, when Dynamic lift is off.</dd>
+    <dt>Search paused</dt><dd>While Peel Force Moderator is on the search does not run (Peel Force Moderator changes the start speed from layer to layer, which the comparison cannot tolerate): the offset stays as it is, and the search runs again, once per job, when Peel Force Moderator is off.</dd>
   </dl>
   <div class="note">The logged peak is still below the true one, but by the same amount on every layer.</div>
 </section>
@@ -401,35 +401,35 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <dt>N</dt><dd>The layer where the profile switches from the first block (blue tint) to the second (orange tint).</dd>
     <dt><span class="chip c-green">green</span></dt><dd>Stage 1 speed, °/s.</dd>
     <dt><span class="chip c-blue">blue</span></dt><dd>Stage 2 speed, °/s.</dd>
-    <dt><span class="chip c-white">white</span></dt><dd>Stage angle. “off” = one stage at one speed (release uses the blue speed, return the green one). While Dynamic lift is on the release angle shows <b>auto</b>.</dd>
+    <dt><span class="chip c-white">white</span></dt><dd>Stage angle. “off” = one stage at one speed (release uses the blue speed, return the green one). While Peel Force Moderator is on the release angle shows <b>auto</b>.</dd>
   </dl>
   <p>Steps of 2. Speeds 10–144 °/s, angles 10–120° or off. The angles are those of the tilting motor, not of the vat itself, which follows the motor through an eccentric (140° of the motor are about 3° of the vat).</p>
   <div class="note"><b>Advice:</b> keep the stage angle at <b>60° or more</b>. Smaller angles are possible but not recommended; the card shows this note and does not limit the values.</div>
   <ul>
-    <li><b>Custom speeds</b> (switch at the top): ON = the printer uses the values set in this card; OFF = the stock speeds are used, the values stay stored. While Dynamic lift is on, the card's values are used whatever the switch says.</li>
+    <li><b>Custom speeds</b> (switch at the top): ON = the printer uses the values set in this card; OFF = the stock speeds are used, the values stay stored. While Peel Force Moderator is on, the card's values are used whatever the switch says.</li>
     <li><b>Apply</b> sends the values. When idle they apply at once; during a print they go in at the next wait after retract, when the vat is still. They are saved in the printer's machine settings. <b>Stock values</b> fills the dials with the factory profile (N 50; 36 °/s before, 72 °/s after; one stage), <b>Reload</b> reads the printer's values again.</li>
-    <li>The two-stage fix is always on. It does nothing when no stage angle is set and no feature uses it; stage angles, the gauge sync and Dynamic lift rely on it.</li>
+    <li>The two-stage fix is always on. It does nothing when no stage angle is set and no feature uses it; stage angles, the gauge sync and Peel Force Moderator rely on it.</li>
   </ul>
 </section>
 
 <section class="s" id="dynlift">
   <div class="eyebrow">14 · Print · Force card</div>
-  <h2>Dynamic lift</h2>
-  <figure class="shot"><img src="manual_img/dynlift.webp" width="592" height="816" alt="Dynamic lift card switched off with the peel peak graph of the last eight layers, the limit and lower level lines and the text under the graph" loading="lazy"><figcaption>The Dynamic lift card, fully expanded and switched off: the graph still shows the peel peaks (example data); limit 2000 g, lower level 1500 g, steps 20 % and 5 %, start at layer 1.</figcaption></figure>
+  <h2>Peel Force Moderator</h2>
+  <figure class="shot"><img src="manual_img/dynlift.webp" width="592" height="816" alt="Peel Force Moderator card switched off with the peel peak graph of the last eight layers, the limit and lower level lines and the text under the graph" loading="lazy"><figcaption>The Peel Force Moderator card, fully expanded and switched off: the graph still shows the peel peaks (example data); limit 2000 g, lower level 1500 g, steps 20 % and 5 %, start at layer 1.</figcaption></figure>
   <div class="why"><div class="eyebrow">Why it exists</div>
-    <p>A slow peel is gentle but the whole layer is slow; a fast peel saves time but can overload a layer. The force peak happens at the moment the layer separates from the film, and after it the rest of the release does not need to be gentle. Dynamic lift starts the release at a speed that keeps the peak inside a limit, layer by layer, and goes fast once the layer has separated, so most of the time is saved without raising the peak.</p>
+    <p>A slow peel is gentle but the whole layer is slow; a fast peel saves time but can overload a layer. The force peak happens at the moment the layer separates from the film, and after it the rest of the release does not need to be gentle. Peel Force Moderator starts the release at a speed that keeps the peak inside a limit, layer by layer, and goes fast once the layer has separated, so most of the time is saved without raising the peak.</p>
   </div>
   <p>Off by default. While it is on, the release angles of the dials show <b>auto</b>: the manual release stage angles are ignored. The return is not touched.</p>
-  <p><b>The graph works with the function off.</b> During a print the card only <i>watches</i> every release that Dynamic lift is not acting on (function off, layers before its start layer, slow layers) and shows its peel peak, so the peaks of a normal print can be compared with a print that uses Dynamic lift. Nothing is changed: no speed, no controller; the CSV columns <code>dl_peak_g</code>, <code>sep_deg</code> and <code>sep_kind</code> are filled as well. With the function off the text under the graph says “separation seen at X°”, “no peel seen” or “separation not seen”.</p>
+  <p><b>The graph works with the function off.</b> During a print the card only <i>watches</i> every release that Peel Force Moderator is not acting on (function off, layers before its start layer, slow layers) and shows its peel peak, so the peaks of a normal print can be compared with a print that uses Peel Force Moderator. Nothing is changed: no speed, no controller; the CSV columns <code>dl_peak_g</code>, <code>sep_deg</code> and <code>sep_kind</code> are filled as well. With the function off the text under the graph says “separation seen at X°”, “no peel seen” or “separation not seen”.</p>
   <dl class="kv">
     <dt>Start speed</dt><dd>The release stage 1 speed set in the dials, times a factor the controller adjusts layer by layer. Never above the set speed, never below 10 °/s.</dd>
     <dt>Speed-up</dt><dd>When the gauge has seen a negative peak of at least 100 g and then two readings that each rise, the rest of the release runs at the stage 2 speed of the dials. If the force stays below 100 g after 20° of tilt there is no peel: the fast speed starts at once. The stage 2 speed must be above the start speed.</dd>
     <dt>Peak force limit · Lower level</dt><dd>Defaults 2000 g and 1500 g. After each layer: if its peak is above the limit the start speed is lowered by the slower step, and keeps being lowered until the peak is below the lower level; then it is raised by the faster step while the peak stays below the limit.</dd>
     <dt>Slower step · Faster step</dt><dd>Defaults 20 % and 5 %.</dd>
-    <dt>Start at layer</dt><dd>The first layer (1 = from the first layer, as numbered in the slicer and in the Slow layers lists) from which Dynamic lift acts. Before it the set speeds of the Tilt speed card are used unchanged. The box appears when the printer's library knows it.</dd>
+    <dt>Start at layer</dt><dd>The first layer (1 = from the first layer, as numbered in the slicer and in the Slow layers lists) from which Peel Force Moderator acts. Before it the set speeds of the Tilt speed card are used unchanged. The box appears when the printer's library knows it.</dd>
     <dt>Reset speed</dt><dd>Start speed back to the set speed. It also starts at the set speed whenever a new print begins.</dd>
   </dl>
-  <div class="note">All layers are included, also the bottom layers. Layers of a slow-layer list keep the slow set. The peak is the logged peak (the gauge reads every 0.2 s, so the true peak is higher by about 18 % on average). The switch to the fast speed follows the tilt's acceleration setting (<code>I6 C/D</code>, 36°/s² on this printer): a large speed jump takes about a second. Dynamic lift works while job logging is off and is part of the Settings snapshot.</div>
+  <div class="note">All layers are included, also the bottom layers. Layers of a slow-layer list keep the slow set. The peak is the logged peak (the gauge reads every 0.2 s, so the true peak is higher by about 18 % on average). The switch to the fast speed follows the tilt's acceleration setting (<code>I6 C/D</code>, 36°/s² on this printer): a large speed jump takes about a second. Peel Force Moderator works while job logging is off and is part of the Settings snapshot.</div>
 </section>
 
 <section class="s" id="slow">
@@ -499,7 +499,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
       <tr><td>Tilt profile (N and all four dials) · Custom speeds</td><td>stock: N 50, 36 / 72 °/s, one stage · off</td></tr>
       <tr><td>Slow set · Slow layers · beep before slow layers</td><td>18 °/s both ways · on · off</td></tr>
       <tr><td>Gauge sync (on, automatic search, offset)</td><td>on · on · 0 ms</td></tr>
-      <tr><td>Dynamic lift (on, limit, lower level, steps)</td><td>off · 2000 g · 1500 g · 20 % · 5 %</td></tr>
+      <tr><td>Peel Force Moderator (on, limit, lower level, steps)</td><td>off · 2000 g · 1500 g · 20 % · 5 %</td></tr>
       <tr><td>UI loop sleep (idle · printing) · Job logging</td><td>50 · 200 ms · on</td></tr>
     </tbody>
   </table></div>
@@ -524,7 +524,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <p>The logs are the evidence behind every setting in this manual: they showed the settling times, the peel forces per layer and the tilt bug, and they let you compare prints after a change.</p>
   </div>
   <p>Every print gets a log in <code>/media/mmcblk0p2/sglog/</code>: a <code>.csv</code> with one row every 0.5 s and a <code>.txt</code> header (print file, zero, k). The card (Files card → <b>Job history</b>) lists them with thumbnail, layers and duration; tick several to download or delete them at once (never the running job). The oldest logs are deleted when all logs together pass 200 MB; one log stops growing at 50 MB.</p>
-  <p>CSV columns: <code>time_utc, t_s, layer, phase, g, g_min, g_max, tank_c, wait_s, wait_end, heat_w, cpu</code>, then the tilt columns <code>rel_v1, rel_v2, sep_deg, sep_kind, ret_v1, ret_v2, dl_peak_g, dl_f</code> (release and return speeds used, separation angle, peel peak and Dynamic lift factor; filled also with Dynamic lift off), the exposure columns <code>expo_file, expo_set, expo_used</code> and the Z columns <code>z_ret_mm, z_step_um</code> (the print height after the retract and its step from the layer before, section 24). Each row holds the last, minimum and maximum of its 0.5 s window; <code>wait_end</code> is settled, max or off; <code>heat_w</code> says whether the wait was heated. <b>One row per layer</b> carries <code>wait_s</code>, <code>wait_end</code>, <code>heat_w</code>, <code>z_ret_mm</code>, <code>z_step_um</code> and the <b>planned</b> exposure of that layer in <code>expo_file</code>, <code>expo_set</code> and <code>expo_used</code> (the set value, else the file's). The <b>measured</b> exposure follows on the first row after the exposure, in the same three columns.</p>
+  <p>CSV columns: <code>time_utc, t_s, layer, phase, g, g_min, g_max, tank_c, wait_s, wait_end, heat_w, cpu</code>, then the tilt columns <code>rel_v1, rel_v2, sep_deg, sep_kind, ret_v1, ret_v2, dl_peak_g, dl_f</code> (release and return speeds used, separation angle, peel peak and Peel Force Moderator factor; filled also with Peel Force Moderator off), the exposure columns <code>expo_file, expo_set, expo_used</code> and the Z columns <code>z_ret_mm, z_step_um</code> (the print height after the retract and its step from the layer before, section 24). Each row holds the last, minimum and maximum of its 0.5 s window; <code>wait_end</code> is settled, max or off; <code>heat_w</code> says whether the wait was heated. <b>One row per layer</b> carries <code>wait_s</code>, <code>wait_end</code>, <code>heat_w</code>, <code>z_ret_mm</code>, <code>z_step_um</code> and the <b>planned</b> exposure of that layer in <code>expo_file</code>, <code>expo_set</code> and <code>expo_used</code> (the set value, else the file's). The <b>measured</b> exposure follows on the first row after the exposure, in the same three columns.</p>
   <p><b>Levelling log.</b> Independent of the job logs, the printer appends one line per print job to <code>/media/mmcblk0p2/sglog/LEVELS.csv</code> at the job's first layer: <code>time_utc, print_file, zero_machine, zero_axis, z_first, z_target</code>. <code>zero_machine</code> is the Z zero (floor contact) that the auto-leveling of this job found; comparing it over many prints shows how repeatable the leveling is (all values in mm). <code>zero_axis</code> is the Z axis's own copy, which is only refreshed at a restart; <code>z_first</code> is the plate position at layer 1 and <code>z_target</code> the position the file asks for (zero + first layer height). The file is never deleted by the job history.</p>
   <p>For detailed analysis a raw capture of every sensor message can be switched on by creating <code>/media/mmcblk0p2/sgcap/ENABLE</code> (checked every second, also mid-print); delete it to stop.</p>
 </section>
@@ -626,7 +626,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="why"><div class="eyebrow">Why it exists</div>
     <p>With many cards, a single column means a lot of scrolling. On a wide screen the cards spread over the whole window, so the force chart, the settings you are tuning and the file list are all visible at once.</p>
   </div>
-  <p>In windows at least 900 px wide the cards are arranged in two zones by themselves (there is no switch). Left zone: Status, Files, Job history and the slow-layer lists. Right zone: the Force chart on top, then all other cards in two columns that are packed like masonry: every card takes the height it needs, and the next card goes into whichever column is shorter at that moment, so a short card never leaves a gap under it. <b>Dynamic wait and Dynamic lift</b> are the first two cards (left and right); a card you open goes right after them, the newest first. Folding or unfolding a card moves the cards below it. In windows narrower than 1200 px the cards stack in one column, Dynamic wait and Dynamic lift first. On a phone the zones become a single column.</p>
+  <p>In windows at least 900 px wide the cards are arranged in two zones by themselves (there is no switch). Left zone: Status, Files, Job history and the slow-layer lists. Right zone: the Force chart on top, then all other cards in two columns that are packed like masonry: every card takes the height it needs, and the next card goes into whichever column is shorter at that moment, so a short card never leaves a gap under it. <b>Dynamic wait and Peel Force Moderator</b> are the first two cards (left and right); a card you open goes right after them, the newest first. Folding or unfolding a card moves the cards below it. In windows narrower than 1200 px the cards stack in one column, Dynamic wait and Peel Force Moderator first. On a phone the zones become a single column.</p>
 </section>
 
 <section class="s" id="background">
@@ -716,7 +716,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
       <tr><td><code>/customer/mod/sgtap_disable</code></td><td>The whole mod library: force monitor, heating, dynamic wait, tilt, exposure, machine settings. Stock printer behaviour plus the CPU patch.</td></tr>
       <tr><td><code>/customer/mod/sgwait_disable</code></td><td>Dynamic wait, Wait &amp; heat, tare in the wait, Settings and profiles</td></tr>
       <tr><td><code>/customer/mod/sgheat_disable</code></td><td>Heating control from the dashboard</td></tr>
-      <tr><td><code>/customer/mod/sgtilt_disable</code></td><td>Two-stage tilt fix, tilt settings, Dynamic lift, gauge sync, Tilt Move</td></tr>
+      <tr><td><code>/customer/mod/sgtilt_disable</code></td><td>Two-stage tilt fix, tilt settings, Peel Force Moderator, gauge sync, Tilt Move</td></tr>
       <tr><td><code>/customer/mod/sgexpo_disable</code></td><td>Manual Exposure</td></tr>
       <tr><td><code>/customer/mod/sgmach_disable</code></td><td>Live machine settings and Flex Plate</td></tr>
       <tr><td><code>/customer/mod/sguisleep_disable</code></td><td>UI loop sleep setting (the patch's own value applies)</td></tr>
@@ -748,7 +748,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
       <tr><td><code>AUTOTARE_OFF</code></td><td>Present = auto-tare when idle is off</td></tr>
       <tr><td><code>TILT2</code></td><td>Optional lead angle for the two-stage fix (the fix itself is always on)</td></tr>
       <tr><td><code>TILTCUSTOM</code> · <code>TILTOFF</code></td><td>The custom tilt profile · present = custom speeds off (stock applies)</td></tr>
-      <tr><td><code>DYNLIFT</code> · <code>GSYNC</code></td><td>Dynamic lift settings (limit, lower level, steps, start layer) · gauge sync (on, automatic search, offset)</td></tr>
+      <tr><td><code>DYNLIFT</code> · <code>GSYNC</code></td><td>Peel Force Moderator settings (limit, lower level, steps, start layer) · gauge sync (on, automatic search, offset)</td></tr>
       <tr><td><code>MULTIEXPO</code></td><td>The four quadrant times and the two mirror flags of Multi Exposure (the ON switch is never saved: it ends with the job)</td></tr>
       <tr><td><code>LEVELS.csv</code></td><td>One line per print job with the Z zero found by its auto-leveling</td></tr>
       <tr><td><code>WAIT2</code></td><td>Second set and minimum of the dynamic wait: "MIN2 N GRAD2 WIN2 NG"</td></tr>
@@ -768,7 +768,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   </table></div>
 </section>
 
-<footer>Saturn 4 Ultra 16K mod · build 45 (mod 8.40, normal line) on stock firmware V1.5.9 · 31 October 2026. The screenshots come from the live dashboard of the printer; the graphs of the Z monitor and Dynamic lift, the armed time of Manual Exposure and the two named profiles in the Settings picture are example data.</footer>
+<footer>Saturn 4 Ultra 16K mod · build 45 (mod 8.40, normal line) on stock firmware V1.5.9 · 31 October 2026. The screenshots come from the live dashboard of the printer; the graphs of the Z monitor and Peel Force Moderator, the armed time of Manual Exposure and the two named profiles in the Settings picture are example data.</footer>
 </main>
 </div>
 

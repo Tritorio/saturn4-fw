@@ -245,6 +245,11 @@ static void t_write(int reg, int32_t v)
  * of its two reference neighbours wins (> 3 %, else the reference stays). Settings <csvdir>/GSYNC "ON AUTO OFFSET_MS",
  * command "gsync ON AUTO OFF" / "gsync search". Needs the two-stage fix installed (our move wrapper). */
 static struct dl_cfg dl_cfg = {0, 2000, 1500, 20, 5, 1};   /* Dynamic lift settings (see below); the auto search pauses while it is on */
+/* New values of Peel Force Moderator and Dynamic Tilt Travel are NOT written while a print may be reading them (after a freeze that came
+ * during in-line changes): a command during a print queues the values (and saves them to the file at once), cfg_apply_due (writer tick, 0.5 s) writes them
+ * in the wait after the retract (no release, no tilt move) or at once when no print runs. live.json: dl.pd / cap.cpend + cap.pcfg show a queued change. */
+static struct { int pending, n; double v[6]; } dl_pend;                    /* t_lock */
+static int cfg_safe_now(void);
 #define GS_FILE  "GSYNC"
 #define GS_NOFF  8
 static struct {
@@ -256,7 +261,7 @@ static struct {
     int delay_n;
     uint64_t rel_us;                   /* start of the release in progress, 0 = none */
     unsigned lift2_seen;
-} gs = {.on = 1, .autos = 1};      /* on by default (a GSYNC file overrides) */
+} gs = {.on = 0, .autos = 1};      /* off by default since build 58 (a GSYNC file overrides) */
 
 static int gs_off_now_ms(void)
 {
@@ -427,7 +432,7 @@ static void sgtilt_gsync_cmd(const char *c, char *res, size_t len)
         if (!gs.on || !gs.autos)
             snprintf(res, len, "error: switch the sync and the automatic search on first");
         else if (dl_cfg.on)
-            snprintf(res, len, "error: the search is paused while Dynamic lift is on");
+            snprintf(res, len, "error: the search is paused while Peel Force Moderator is on");
         else
             gs.search_req = 1;
         return;
@@ -483,7 +488,7 @@ static int dl_nh;
  * move has one stage). sep_deg / sep_kind (sep | nopeel | none) come from Dynamic lift (empty when it is off). Own lock, never
  * held together with another one. */
 static pthread_mutex_t tcsv_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct { int pend, dlwait, kind; double v1, v2, sep, peak, fac; uint64_t us; } tcsv_rel, tcsv_ret;
+static struct { int pend, dlwait, kind, chas, ehas; double v1, v2, sep, peak, fac, eend, ctrig, cpeak; uint64_t us; } tcsv_rel, tcsv_ret;   /* e* = where the release ended, c* = release cap result */
 
 static void tcsv_note(int32_t step, uint32_t speed, uint32_t vfast, int wait)
 {
@@ -521,9 +526,28 @@ static void tcsv_dl(int armed, int kind, double sep, double peak, double fac)   
     pthread_mutex_unlock(&tcsv_lock);
 }
 
+/* the release cap's result for the release being logged: trig < 0 = no trigger */
+static void tcsv_cap(double trig, double peak)
+{
+    pthread_mutex_lock(&tcsv_lock);
+    tcsv_rel.chas = 1;
+    tcsv_rel.ctrig = trig;
+    tcsv_rel.cpeak = peak;
+    pthread_mutex_unlock(&tcsv_lock);
+}
+
+/* x_stop_deg: the tilt angle (motor degrees from the start of the release) where the release ended: the cap's stop, or the whole release */
+static void tcsv_end(double deg)
+{
+    pthread_mutex_lock(&tcsv_lock);
+    tcsv_rel.ehas = 1;
+    tcsv_rel.eend = deg;
+    pthread_mutex_unlock(&tcsv_lock);
+}
+
 static void tcsv_fmt(char *buf, size_t len, uint64_t now)
 {
-    char a[2][24] = {"", ""}, b[2][24] = {"", ""}, sp[24] = "", pk[24] = "", fc[24] = "";
+    char a[2][24] = {"", ""}, b[2][24] = {"", ""}, sp[24] = "", pk[24] = "", fc[24] = "", cs[24] = "", ct[24] = "", cp[24] = "";
     const char *kn[] = {"sep", "nopeel", "none"};
     const char *kind = "";
     pthread_mutex_lock(&tcsv_lock);
@@ -538,6 +562,13 @@ static void tcsv_fmt(char *buf, size_t len, uint64_t now)
             snprintf(pk, sizeof pk, "%.0f", tcsv_rel.peak);
             snprintf(fc, sizeof fc, "%.3f", tcsv_rel.fac);
         }
+        if (tcsv_rel.ehas)
+            snprintf(cs, sizeof cs, "%.1f", tcsv_rel.eend);
+        if (tcsv_rel.chas) {
+            if (tcsv_rel.ctrig >= 0)
+                snprintf(ct, sizeof ct, "%.1f", tcsv_rel.ctrig);
+            snprintf(cp, sizeof cp, "%.0f", tcsv_rel.cpeak);
+        }
         tcsv_rel.pend = 0;
     }
     if (tcsv_ret.pend && now - tcsv_ret.us > 300000u) {
@@ -547,10 +578,10 @@ static void tcsv_fmt(char *buf, size_t len, uint64_t now)
         tcsv_ret.pend = 0;
     }
     pthread_mutex_unlock(&tcsv_lock);
-    snprintf(buf, len, ",%s,%s,%s,%s,%s,%s,%s,%s", a[0], a[1], sp, kind, b[0], b[1], pk, fc);
+    snprintf(buf, len, ",%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s", a[0], a[1], sp, kind, b[0], b[1], pk, fc, cs, ct, cp);
 }
 
-/* sglog.c: ",rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f" */
+/* sglog.c: ",rel_v1,rel_v2,sep_deg,sep_kind,ret_v1,ret_v2,dl_peak_g,dl_f,x_stop_deg,cap_trig_deg,cap_peak_g" */
 static void sgtilt_csv(char *buf, size_t len)
 {
     tcsv_fmt(buf, len, raw_us());
@@ -572,13 +603,18 @@ static int dl_start_ok(double v)                /* first layer of Dynamic lift, 
     return v == (int)v && v >= 1 && v <= 100000;
 }
 
-static void dl_save(void)
+static void dl_save_vals(const double *v, int nv)       /* v[0..4], v[5] = start layer when nv == 6 (else the current one) */
 {
     char path[160], line[64];
-    int n = snprintf(line, sizeof line, "%d %d %d %d %d %d\n", dl_cfg.on, dl_cfg.limit, dl_cfg.lower, dl_cfg.slower, dl_cfg.faster,
-                     dl_cfg.start);
+    int n = snprintf(line, sizeof line, "%d %d %d %d %d %d\n", (int)v[0], (int)v[1], (int)v[2], (int)v[3], (int)v[4], nv == 6 ? (int)v[5] : dl_cfg.start);
     snprintf(path, sizeof path, "%s/%s", sg_csvdir, DL_FILE);
     write_small(path, line, n);
+}
+
+static void dl_save(void)
+{
+    double v[5] = {(double)dl_cfg.on, (double)dl_cfg.limit, (double)dl_cfg.lower, (double)dl_cfg.slower, (double)dl_cfg.faster};
+    dl_save_vals(v, 5);
 }
 
 static void dl_load(void)
@@ -606,7 +642,7 @@ static void sgtilt_dl_cmd(const char *c, char *res, size_t len)
     double v[6];
     int n;
     if (!tp_ok || !h_ok) {
-        snprintf(res, len, "error: Dynamic lift not available (unknown app version or disabled)");
+        snprintf(res, len, "error: Peel Force Moderator not available (unknown app version or disabled)");
         return;
     }
     if (strncmp(c, "reset", 5) == 0) {
@@ -620,7 +656,16 @@ static void sgtilt_dl_cmd(const char *c, char *res, size_t len)
         return;
     }
     if (v[0] > 0 && !(t_on && t_installed)) {
-        snprintf(res, len, "error: Dynamic lift needs the two-stage fix (sglog/TILT2)");
+        snprintf(res, len, "error: Peel Force Moderator needs the two-stage fix (sglog/TILT2)");
+        return;
+    }
+    if (!cfg_safe_now()) {             /* a print may be reading the values: queue them, they are written in the next wait after the retract */
+        pthread_mutex_lock(&t_lock);
+        memcpy(dl_pend.v, v, sizeof dl_pend.v);
+        dl_pend.n = n;
+        dl_pend.pending = 1;
+        pthread_mutex_unlock(&t_lock);
+        dl_save_vals(v, n);
         return;
     }
     pthread_mutex_lock(&t_lock);
@@ -631,6 +676,7 @@ static void sgtilt_dl_cmd(const char *c, char *res, size_t len)
     dl_cfg.faster = (int)v[4];
     if (n == 6)
         dl_cfg.start = (int)v[5];
+    dl_pend.pending = 0;
     pthread_mutex_unlock(&t_lock);
     dl_save();
     tc_reconcile();                    /* Dynamic lift works on the custom speeds: they apply while it is on */
@@ -648,9 +694,13 @@ static void sgtilt_dl_get(int v[5])      /* for the settings snapshot */
 static int sgtilt_dl_json(char *buf, size_t len)
 {
     int n;
+    char pdbuf[96] = "null";
     pthread_mutex_lock(&t_lock);
-    n = snprintf(buf, len, ",\"dl\":{\"on\":%d,\"fix\":%d,\"lim\":%d,\"low\":%d,\"sl\":%d,\"fa\":%d,\"st\":%d,\"f\":%.3f,\"mode\":%d,\"h\":[",
-                 dl_cfg.on, t_on && t_installed, dl_cfg.limit, dl_cfg.lower, dl_cfg.slower, dl_cfg.faster, dl_cfg.start, dl_ctl.f, dl_ctl.mode);
+    if (dl_pend.pending)                /* a queued change: [on, limit, lower, slower, faster, start] */
+        snprintf(pdbuf, sizeof pdbuf, "[%d,%d,%d,%d,%d,%d]", (int)dl_pend.v[0], (int)dl_pend.v[1], (int)dl_pend.v[2], (int)dl_pend.v[3], (int)dl_pend.v[4],
+                 dl_pend.n == 6 ? (int)dl_pend.v[5] : dl_cfg.start);
+    n = snprintf(buf, len, ",\"dl\":{\"on\":%d,\"fix\":%d,\"lim\":%d,\"low\":%d,\"sl\":%d,\"fa\":%d,\"st\":%d,\"f\":%.3f,\"mode\":%d,\"pd\":%s,\"h\":[",
+                 dl_cfg.on, t_on && t_installed, dl_cfg.limit, dl_cfg.lower, dl_cfg.slower, dl_cfg.faster, dl_cfg.start, dl_ctl.f, dl_ctl.mode, pdbuf);
     for (int i = 0; i < dl_nh && n < (int)len; i++)
         n += snprintf(buf + n, len - (size_t)n, "%s[%d,%.0f,%.1f,%.1f,%d]", i ? "," : "", dl_hist[i].layer, dl_hist[i].peak,
                       dl_hist[i].start, dl_hist[i].sep, dl_hist[i].kind);
@@ -699,12 +749,222 @@ static struct {                            /* the release being watched: under T
     double base_ds, start_ds, base_raw;
     unsigned pos0;
     uint64_t deadline_us;
+    uint64_t t0_us;                    /* now_us clock: when the release was armed (release trace time zero) */
     struct dl_det det;
 } dl;
 struct dl_fin {
-    int on, kind, layer, passive;
-    double peak, base, start, sep;
+    int on, kind, layer, passive, test, cap;     /* cap: the release was cap-watched (cstop < 0 = not stopped, ctrig < 0 = no trigger) */
+    double peak, base, start, sep, cstop, ctrig, cpeak, end_deg;   /* end_deg: where the release ended (from its start) */
 };
+
+/* ---- Dynamic Tilt Travel = "release cap" in the code (rule + detector: sgdl.c cap_*, offline: tools/analysis/peel_trigger.py) ----
+ * <csvdir>/CAP "ON FIXED MARGIN MINPEAK RECOV% WINDOW" (default off), command "cap ON FIXED MARGIN MINPEAK RECOV WINDOW" | "cap off".
+ * While it is on and a print runs, every watched release (Dynamic lift on or off) gets the detector of sgdl.c fed with the gauge readings; when
+ * it decides a stop angle the chip's XTARGET is rewritten to that angle (one register write from the watch, the same one the VMAX switch uses; the chip
+ * stops without a ramp, tilt trace ) and the app is told nothing: it believes the tilt went to the full angle. So the NEXT tilt move
+ * (the return) is corrected in the move wrapper, in the app's axis thread: its relative step = (the angle the app believes it returns to) - (the angle it
+ * believes it is at); we add (the believed end of the release - the real stop position) to it, so the return ends exactly where it always does.
+ * A stop that was not commanded changes nothing (the whole release as the app asked). Kill switch /customer/mod/sgcap_disable.
+ * "captest DEG" (idle printer, tilt homed): the next tilt move of the app (xmove) is stopped at DEG without any force reading: the test of the bookkeeping. */
+#define CAP_FILE "CAP"
+static struct cap_cfg cap_cfg = CAP_CFG_DEFAULT;      /* written under t_lock, copied into cap.cfg when a release is armed */
+static int cap_dis;                                   /* kill switch file */
+static struct {                                       /* the release being cap-watched (T_MUTEX) */
+    int armed, done, test, lim;                       /* lim = limit-only: Dynamic Tilt Travel off / before its start layer, only the Maximum angle acts */
+    struct cap_cfg cfg;
+    struct cap_det det;
+    int32_t x0, target0;                              /* the release as the app asked it (chip steps) */
+    double stop_deg;
+} cap;
+static struct { int pend; int32_t corr; uint64_t until_us; } cap_fix;     /* T_MUTEX: the position correction for the next tilt move(s) */
+static struct { int on; double deg; uint64_t until_us; } cap_test;        /* T_MUTEX */
+static struct { unsigned n_stop, n_fix, n_go; int layer; double stop, trig, peak; } cap_st;   /* t_lock; last release */
+static struct { int layer, capped; double end, trig, peak; } cap_hist[14];                  /* t_lock: the last releases, newest last (the Dynamic Tilt Travel chart) */
+static int cap_nh;
+static struct { int pending; struct cap_cfg cfg; } cap_pend;                              /* t_lock: a queued change of the Dynamic Tilt Travel values */
+
+/* 1 = nothing can be reading the settings now: no print, or the wait after the retract (no release, no tilt move) and no release being watched */
+static int cfg_safe_now(void)
+{
+    uintptr_t P;
+    if (!h_ok || HW(H_PSTATE) != 10)
+        return 1;
+    P = HW(W_PPTR);
+    if (!P || (P & 3))
+        return 0;
+    return HB(P + W_STATE) == 2 && !dl.armed && !cap.armed;
+}
+
+/* ---- release trace (force vs tilt angle for the Dynamic lift / cap design): every gauge reading while a release is watched
+ * (Dynamic lift acting or only watched) -> <csvdir>/reltrace/<same name as the job log>.csv, one row per reading:
+ *   layer (as in the job log), t_s (since the session start, = t_s of the job log), t_rel_ms (since the release was armed, negative = readings
+ *   just before the move), deg (the chip's XACTUAL minus its value at the start of the release, motor degrees, 0.007 deg resolution: the tilt
+ *   position measured every 4 ms by the watch), g ((raw - ref) / k like the job log), Delta (g of the previous row minus g; the first release row's previous row is the rest row = the
+ *   mean of the 3 readings before the release, which opens every layer with phase "rest", replaces the old dg column), raw, g_min, g_max, n, phase. The watch (dl_poll, T_MUTEX) only pushes rows into a ring; the writer thread (every 0.5 s, csv_row) writes them: no file access in the
+ *   tilt thread. Rows only while a job log session is open. Setting <csvdir>/RELTRACE "0" = off (default on, re-read every 10 s); kill switch
+ *   /customer/mod/sgreltrace_disable (read at start-up); live.json sys.rt {on,rows,drop}. The watch ends when the move is over, so the trace ends
+ *   there (the return is not traced). */
+#define RT_N 512
+static struct { uint64_t t_us; int32_t raw, mn, mx; uint16_t cnt; float deg, delta; uint8_t rest; int layer; uint64_t t0_us; } rt_ring[RT_N];
+static double rt_prev;                        /* the previous reading of this release (g relative to the force before it; 0 at the start): the Delta column (T_MUTEX) */
+static unsigned rt_w, rt_r;                   /* write / read index (rt_lock) */
+static pthread_mutex_t rt_lock = PTHREAD_MUTEX_INITIALIZER;
+static int rt_set = 1, rt_dis;                /* RELTRACE setting, kill switch */
+static volatile unsigned long rt_rows, rt_drop;
+static int rt_fd = -1;
+static char rt_name[256];                     /* the open trace belongs to this job log (txt_name) */
+
+static int rt_on(void) { return rt_set && !rt_dis; }
+
+static void rt_load(void)
+{
+    char path[160], buf[16];
+    double v;
+    snprintf(path, sizeof path, "%s/RELTRACE", sg_csvdir);
+    if (read_small(path, buf, sizeof buf) > 0 && parse_nums(buf, &v, 1) == 1)
+        rt_set = v != 0;
+}
+
+static void rt_push(uint64_t t_us, int32_t raw, double deg, int32_t mn, int32_t mx, uint16_t cnt)
+{
+    double gr, delta;
+    if (!rt_on() || !s_active)
+        return;
+    gr = (raw - dl.base_raw) / s_k;
+    delta = rt_prev - gr;                     /* Delta = g(previous row) - g (positive = the force falls), the same as the trigger's */
+    rt_prev = gr;
+    pthread_mutex_lock(&rt_lock);
+    if (rt_w - rt_r >= RT_N) {
+        rt_drop++;
+    } else {
+        unsigned i = rt_w % RT_N;
+        rt_ring[i].t_us = t_us;
+        rt_ring[i].raw = raw;
+        rt_ring[i].mn = mn;
+        rt_ring[i].mx = mx;
+        rt_ring[i].cnt = cnt;
+        rt_ring[i].deg = (float)deg;
+        rt_ring[i].delta = (float)delta;
+        rt_ring[i].rest = 0;
+        rt_ring[i].layer = s_layer;
+        rt_ring[i].t0_us = dl.t0_us;
+        rt_w++;
+    }
+    pthread_mutex_unlock(&rt_lock);
+}
+
+static int cap_arm_now;                    /* 1 while cap_arm_test calls dl_arm (defined below) */
+/* a release is armed (T_MUTEX): the first row of its layer = the force before the release (dl.base_raw = the mean of the 3 readings before it, the plate at rest after the exposure),
+ * tilt 0, phase "rest"; and the Delta of the first release row is measured from it */
+static void rt_rest(void)
+{
+    rt_prev = 0;
+    if (!rt_on() || !s_active || cap_arm_now)
+        return;
+    pthread_mutex_lock(&rt_lock);
+    if (rt_w - rt_r < RT_N) {
+        unsigned i = rt_w % RT_N;
+        rt_ring[i].t_us = dl.t0_us;
+        rt_ring[i].raw = (int32_t)(dl.base_raw + (dl.base_raw >= 0 ? 0.5 : -0.5));
+        rt_ring[i].mn = rt_ring[i].mx = 0;
+        rt_ring[i].cnt = 0;
+        rt_ring[i].deg = 0;
+        rt_ring[i].delta = 0;
+        rt_ring[i].rest = 1;
+        rt_ring[i].layer = s_layer;
+        rt_ring[i].t0_us = dl.t0_us;
+        rt_w++;
+    }
+    pthread_mutex_unlock(&rt_lock);
+}
+
+static void rt_close(void)
+{
+    if (rt_fd >= 0)
+        real_close(rt_fd);
+    rt_fd = -1;
+    rt_name[0] = 0;
+}
+
+/* writer thread: write the pending rows; the file is opened with the first row of a job log session */
+static void rt_write(void)
+{
+    static char out[8192];
+    unsigned r, w;
+    size_t len = 0;
+    if (!rt_on() || !s_active || txt_name[0] == 0) {
+        pthread_mutex_lock(&rt_lock);
+        rt_r = rt_w;                          /* nothing to log: drop what is queued */
+        pthread_mutex_unlock(&rt_lock);
+        return;
+    }
+    if (rt_fd >= 0 && strcmp(rt_name, txt_name) != 0)
+        rt_close();                           /* a new job log */
+    pthread_mutex_lock(&rt_lock);
+    r = rt_r;
+    w = rt_w;
+    pthread_mutex_unlock(&rt_lock);
+    if (r == w)
+        return;
+    if (rt_fd < 0) {
+        char path[300], *dot;
+        const char *base = strrchr(txt_name, '/');
+        snprintf(path, sizeof path, "%s/reltrace", sg_csvdir);
+        mkdir(path, 0755);
+        snprintf(path, sizeof path, "%s/reltrace/%s", sg_csvdir, base ? base + 1 : txt_name);
+        if ((dot = strrchr(path, '.')) && strcmp(dot, ".txt") == 0)
+            strcpy(dot, ".csv");              /* same name as the job log */
+        rt_fd = real_open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+        if (rt_fd < 0) {
+            pthread_mutex_lock(&rt_lock);
+            rt_r = w;
+            pthread_mutex_unlock(&rt_lock);
+            return;
+        }
+        snprintf(rt_name, sizeof rt_name, "%s", txt_name);
+        len = (size_t)snprintf(out, sizeof out,
+            "layer,t_s,t_rel_ms,deg,g,Delta,raw,g_min,g_max,n,phase\n"
+            "\"Layer number as in the job log\",\"Seconds since the print session started (t_s of the job log)\","
+            "\"Milliseconds since the release was armed (0 = the rest row)\","
+            "\"Tilt angle of the release, motor degrees from its start (chip position, measured every 4 ms)\","
+            "\"Force in grams: (raw - ref) / k like the job log. Weight on plate = negative\","
+            "\"Force drop between two consecutive rows, g: g of the previous row minus g of this row (positive = the force fell). Empty on the rest row; on the first release row the previous row is the rest row\","
+            "\"Raw gauge reading (the board's mean of 32 conversions with the 640 Hz board file); on the rest row the mean of the 3 readings before the release\","
+            "\"Lowest raw conversion since the previous reading, in g like g (empty = no peak-hold data)\","
+            "\"Highest raw conversion since the previous reading, in g\",\"Number of conversions behind g_min / g_max (about 16 per 25 ms at 640 Hz)\","
+            "\"rest = the force before the release (plate at rest after the exposure, tilt 0), release = a reading during the release\"\n");
+    }
+    while (r != w) {
+        unsigned i = r % RT_N;
+        double ms = ((double)rt_ring[i].t_us - (double)rt_ring[i].t0_us) / 1000.0;
+        if (len + 160 > sizeof out) {
+            if (real_write(rt_fd, out, len) < 0)
+                break;
+            len = 0;
+        }
+        len += (size_t)snprintf(out + len, sizeof out - len, "%d,%.3f,%.0f,%.2f,%.1f,", rt_ring[i].layer,
+                                ((double)rt_ring[i].t_us - (double)s_start_us) / 1e6, ms, (double)rt_ring[i].deg, ((double)rt_ring[i].raw - s_ref) / s_k);
+        if (!rt_ring[i].rest)
+            len += (size_t)snprintf(out + len, sizeof out - len, "%.1f", (double)rt_ring[i].delta);
+        len += (size_t)snprintf(out + len, sizeof out - len, ",%d", (int)rt_ring[i].raw);
+        if (rt_ring[i].cnt)
+            len += (size_t)snprintf(out + len, sizeof out - len, ",%.1f,%.1f,%u", ((double)rt_ring[i].mn - s_ref) / s_k,
+                                    ((double)rt_ring[i].mx - s_ref) / s_k, (unsigned)rt_ring[i].cnt);
+        else
+            len += (size_t)snprintf(out + len, sizeof out - len, ",,,");
+        len += (size_t)snprintf(out + len, sizeof out - len, rt_ring[i].rest ? ",rest\n" : ",release\n");
+        rt_rows++;
+        r++;
+    }
+    if (len && real_write(rt_fd, out, len) < 0)
+        len = 0;
+    pthread_mutex_lock(&rt_lock);
+    rt_r = w;
+    pthread_mutex_unlock(&rt_lock);
+}
+
+static void sgtilt_reltrace_flush(void) { rt_write(); }
+static void sgtilt_reltrace_close(void) { rt_close(); }
 
 /* the app's layer (0-based), -1 = not known. Dynamic lift uses the app's own state and layer, not the logger session
  * (which does not exist while job logging is off) */
@@ -806,9 +1066,115 @@ static int dl_decide(int kind, uint32_t *speed, uint32_t *vfast)
     return 1;
 }
 
+static int cap_arm_now;                    /* 1 while cap_arm_test calls dl_arm */
+static void dl_arm(int32_t x0, int32_t target, uint32_t vfast);
+
+/* a release is armed (end of dl_arm, T_MUTEX held): is it cap-watched? */
+static void cap_arm(int32_t x0, int32_t target)
+{
+    struct cap_cfg cfg = cap_cfg;
+    double span = (double)(target - x0) * T_DEG;
+    memset(&cap, 0, sizeof cap);
+    cap.stop_deg = -1;
+    if (cap_arm_now) {
+        cfg.on = 1;
+        cfg.fixed = cap_test.deg;
+        cap.test = 1;
+    } else if (!cfg.on || cap_dis || (cfg.start > 1 && dl.layer < cfg.start)) {
+        /* Dynamic Tilt Travel does not act here (off, kill switch, or before its start layer): the Maximum angle still limits the release
+         * (universal limit, 140 = none). The kill switch file switches it off too. */
+        if (cap_dis || cfg.maxang >= 140.0 || span <= cfg.maxang + 1.0)
+            return;
+        cap.lim = 1;
+    }
+    if (!cap.lim && (target <= x0 || span < cfg.fixed + 5.0)) {      /* not a full release (or the stop would be at its end) */
+        memset(&cap, 0, sizeof cap);
+        cap.stop_deg = -1;
+        return;
+    }
+    if (target <= x0)
+        return;
+    cap.cfg = cfg;
+    cap_det_start(&cap.det);
+    cap.x0 = x0;
+    cap.target0 = target;
+    cap.armed = 1;
+    cap_fix.pend = 0;                      /* a new release: the app's position record is right again */
+}
+
+/* idle test: the next big positive tilt move is stopped at cap_test.deg */
+static void cap_arm_test(int32_t x0, int32_t target)
+{
+    dl.passive = 1;
+    dl.base_ds = dl.start_ds = 36.0;
+    dl.base_raw = 0;
+    dl.pos0 = sg_hist_pos();
+    cap_arm_now = 1;
+    dl_arm(x0, target, 0);
+    cap_arm_now = 0;
+    cap_test.on = 0;
+}
+
+/* the move wrapper, for every tilt move (axis thread): after an early stop the app still believes the tilt went the whole way, so its next relative
+ * step (the return) is too long by (the believed end - the real stop). Added here, then the app's record and the chip agree again. */
+static int32_t cap_fix_apply(int32_t step)
+{
+    t_lock_spi();
+    if (cap_fix.pend) {
+        if (raw_us() > cap_fix.until_us || step >= 0) {      /* too late, or not a return: never guess, drop it */
+            cap_fix.pend = 0;
+            t_row("CF-", 0, step, 0);
+        } else {
+            int32_t ns = step + cap_fix.corr;
+            if (ns > 0) {                  /* a return in two stages: stage 1 would end above the stop: stay, the rest goes to the next move */
+                cap_fix.corr = ns;
+                ns = 0;
+            } else {
+                cap_fix.pend = 0;
+            }
+            t_row("CFX", ns, step, cap_fix.corr);
+            __sync_fetch_and_add(&cap_st.n_fix, 1);
+            step = ns;
+        }
+    }
+    t_unlock_spi();
+    return step;
+}
+
+/* one decision of the cap for the release at chip position x / angle deg (T_MUTEX held): the stop is commanded here. 1 = the app retargeted (watch over) */
+static int cap_decide(int32_t x, double deg)
+{
+    double sd = cap.test ? cap.cfg.fixed : cap.lim ? cap.cfg.maxang : cap_stop_deg(&cap.det, &cap.cfg, deg);
+    double v = (dl.vfast * T_DEG > dl.start_ds ? dl.vfast * T_DEG : dl.start_ds) * 0.94, lead, want;   /* the fastest speed the release can have */
+    int32_t xs;
+    if (sd < 0)
+        return 0;
+    lead = v * 0.012;                      /* the poll period + the SPI write: the chip must not be asked for a position it has passed */
+    if (lead < 0.5)
+        lead = 0.5;
+    want = sd;
+    if (deg + lead > want)
+        want = deg + lead;
+    xs = cap.x0 + (int32_t)(want / T_DEG + 0.5);
+    cap.done = 1;
+    if (xs >= cap.target0 - (int32_t)(1.0 / T_DEG))      /* within 1 deg of the end: nothing to gain */
+        return 0;
+    if (t_read(R_XTARGET) != dl.target)
+        return 1;                          /* the app retargeted: hands off */
+    t_write(R_XTARGET, xs);
+    dl.target = xs;
+    cap_fix.corr = cap.target0 - xs;
+    cap_fix.until_us = raw_us() + 30000000u;
+    cap_fix.pend = 1;
+    cap.stop_deg = (double)(xs - cap.x0) * T_DEG;
+    t_row("CAP", x, xs, (long)(cap.det.trig ? cap.det.trig_deg * 10 : -1));
+    return 0;
+}
+
 static void dl_arm(int32_t x0, int32_t target, uint32_t vfast)    /* T_MUTEX held */
 {
     dl.armed = 1;
+    dl.t0_us = now_us();
     dl.gen = t_tgen;
     dl.x0 = x0;
     dl.target = target;
@@ -820,7 +1186,11 @@ static void dl_arm(int32_t x0, int32_t target, uint32_t vfast)    /* T_MUTEX hel
         dl.deadline_us = raw_us() + (uint64_t)((span / v * 1.5 + 2.0) * 1e6);
     }
     dl_det_start(&dl.det, dl.base_raw, s_k);
+    rt_rest();
+    if (cap_cfg.minpeak > 0)
+        dl.det.arm = cap_cfg.minpeak;      /* one Arming Delta for Dynamic lift and Dynamic Tilt Travel */
     tcsv_dl(1, 0, 0, 0, 0);
+    cap_arm(x0, target);
 }
 
 /* one poll of the watched release (T_MUTEX held): 1 = still watching, 0 = over (*f says what to feed the controller) */
@@ -837,10 +1207,19 @@ static int dl_poll(struct dl_fin *f)
         fin = 1;
     } else {
         fin = x == dl.target;
-        n = sg_hist_since(&dl.pos0, raw, 8);
-        for (int i = 0; i < n; i++)
+        uint64_t rts[8];
+        int32_t pmn[8], pmx[8];
+        uint16_t pcnt[8];
+        n = sg_hist_since_ts(&dl.pos0, raw, rts, 8, pmn, pmx, pcnt);
+        for (int i = 0; i < n; i++) {
+            rt_push(rts[i], raw[i], deg, pmn[i], pmx[i], pcnt[i]);
             if (dl_det_feed(&dl.det, (double)raw[i], deg))
                 fire = 1;
+            if (cap.armed && !cap.done && !cap.test)
+                cap_det_feed(&cap.det, &cap.cfg, ((double)raw[i] - dl.base_raw) / s_k, (double)rts[i] / 1000.0, deg);
+        }
+        if (cap.armed && !cap.done && !fin && cap_decide(x, deg))
+            fin = 1;
         if (dl_det_angle(&dl.det, deg))
             fire = 1;
         if (fire && !dl.switched && dl.vfast && !fin) {
@@ -857,6 +1236,15 @@ static int dl_poll(struct dl_fin *f)
         return 1;
     f->on = 1;
     f->passive = dl.passive;
+    f->test = cap.test;
+    f->end_deg = deg;
+    if (cap.armed) {
+        f->cap = 1;
+        f->cstop = cap.stop_deg;
+        f->ctrig = cap.det.trig ? cap.det.trig_deg : -1;
+        f->cpeak = cap.det.n ? -cap.det.m : 0;
+        cap.armed = 0;
+    }
     f->kind = dl.det.sep ? 0 : dl.det.nopeel ? 1 : 2;
     f->layer = dl.layer;
     f->peak = dl.det.peak < 0 ? -dl.det.peak : 0;
@@ -869,6 +1257,39 @@ static int dl_poll(struct dl_fin *f)
 
 static void dl_finish(const struct dl_fin *f)     /* no SPI lock held */
 {
+    if (!f->test) {
+        tcsv_end(f->end_deg);
+        pthread_mutex_lock(&t_lock);
+        if (cap_nh == 14) {
+            memmove(cap_hist, cap_hist + 1, 13 * sizeof cap_hist[0]);
+            cap_nh = 13;
+        }
+        cap_hist[cap_nh].layer = f->layer;
+        cap_hist[cap_nh].end = f->end_deg;
+        cap_hist[cap_nh].capped = f->cap && f->cstop >= 0;
+        cap_hist[cap_nh].trig = f->cap ? f->ctrig : -1;
+        cap_hist[cap_nh].peak = f->cap ? f->cpeak : f->peak;
+        cap_nh++;
+        pthread_mutex_unlock(&t_lock);
+    }
+    if (f->cap && !f->test) {
+        tcsv_cap(f->ctrig, f->cpeak);
+        pthread_mutex_lock(&t_lock);
+        if (f->cstop >= 0)
+            cap_st.n_stop++;
+        else
+            cap_st.n_go++;
+        cap_st.layer = f->layer;
+        cap_st.stop = f->cstop;
+        cap_st.trig = f->ctrig;
+        cap_st.peak = f->cpeak;
+        pthread_mutex_unlock(&t_lock);
+    }
+    if (f->test) {
+        cap_st.stop = f->cstop;
+        tcsv_dl(0, 2, 0, 0, 0);            /* only clears the 'release being watched' mark */
+        return;
+    }
     tcsv_dl(0, f->kind, f->sep, f->peak, f->base > 0 ? f->start / f->base : 0);
     pthread_mutex_lock(&t_lock);
     dl_job_check();
@@ -893,6 +1314,8 @@ static int t_move(int idx, int32_t step, uint32_t speed, int wait)
     uint64_t ms;
     int fixed = 0;
     ms = raw_us() / 1000;
+    if (idx == T_IDX)
+        step = cap_fix_apply(step);
     int dlc = 0, dlo = 0;              /* Dynamic lift: 1 stage 1 of a pair, 2 a single-stage release, 3 stage 2 of a DL pair; dlo = the same classes for a release that is only watched */
     uint32_t dl_vfast = 0;
     /* gauge sync: hold the start of a release (a positive move that is not the stage 2 of a release) for the poll clock.
@@ -991,6 +1414,8 @@ static int t_move(int idx, int32_t step, uint32_t speed, int wait)
             dl_arm(tg - step, tg, dl_vfast);
         else if (dlo == 2)
             dl_arm(tg - step, tg, 0);
+        else if (cap_test.on && idx == T_IDX && step > 3000 && raw_us() < cap_test.until_us)
+            cap_arm_test(tg - step, tg);
         t_row(wait ? "S1" : "M", tg - step, tg, (long)speed);
         t_tr.target = tg;
     }
@@ -1105,6 +1530,7 @@ static int t_poll(void)
 
 static void *tilt_thread(void *arg)
 {
+    prctl(PR_SET_NAME, (unsigned long)"sg-tilt", 0, 0, 0);     /* the name shows in /proc/self/task/<tid>/comm and in threads.log */
     (void)arg;
     for (;;) {
         int busy;
@@ -1436,6 +1862,166 @@ static int sgtilt_xm_json(char *buf, size_t len)
     }
     return snprintf(buf, len, ",\"xm\":{\"pos\":%.1f,\"idle\":%d,\"busy\":%d,\"why\":\"%s\"}", pos, why == NULL, xm_busy && now_us() < xm_until,
                     why ? why : "");
+}
+
+/* ---- Release cap: settings file, commands, live.json (see the comment at struct cap) ---- */
+static int cap_valid(const double v[9])        /* v[6] = the minimum stop angle (callers put the fixed angle there when it is missing) */
+{
+    return (v[0] == 0 || v[0] == 1) && v[1] >= 10 && v[1] <= 120 && v[2] >= 0 && v[2] <= 30 && v[3] >= 5 && v[3] <= 2000 &&
+           v[4] >= 5 && v[4] <= 95 && v[5] >= 50 && v[5] <= 2000 && v[6] >= 5 && v[6] <= v[1] && v[7] == (int)v[7] && v[7] >= 1 && v[7] <= 100000 && v[8] >= v[1] && v[8] <= 140;
+}
+
+static void cap_save_cfg(const struct cap_cfg *c)
+{
+    char path[160], line[128];
+    int n = snprintf(line, sizeof line, "%d %g %g %g %g %g %g %d %g\n", c->on, c->fixed, c->margin, c->minpeak, c->recov * 100.0, c->window, c->minang, c->start, c->maxang);
+    snprintf(path, sizeof path, "%s/%s", sg_csvdir, CAP_FILE);
+    write_small(path, line, n);
+}
+
+static void cap_load(void)
+{
+    char path[160], buf[128];
+    double v[9];
+    int n;
+    snprintf(path, sizeof path, "%s/%s", sg_csvdir, CAP_FILE);
+    if (read_small(path, buf, sizeof buf) > 0 && ((n = parse_nums(buf, v, 9)) == 6 || n == 7 || n == 8 || n == 9)) {
+        if (n == 6)
+            v[6] = v[1];                       /* an older file has no minimum angle: = the fixed angle */
+        if (n < 8)
+            v[7] = 1;                          /* ... and no start layer */
+        if (n < 9)
+            v[8] = 140;                        /* ... and no maximum angle */
+        if (!cap_valid(v))
+            return;
+        cap_cfg.on = (int)v[0];
+        cap_cfg.fixed = v[1];
+        cap_cfg.margin = v[2];
+        cap_cfg.minpeak = v[3];
+        cap_cfg.recov = v[4] / 100.0;
+        cap_cfg.window = v[5];
+        cap_cfg.minang = v[6];
+        cap_cfg.start = (int)v[7];
+        cap_cfg.maxang = v[8];
+    }
+}
+
+/* a new setting: written at once when nothing can be reading it (no print), else queued for the next wait after the retract (cfg_apply_due); the file is saved
+ * at once either way (a restart loads the new values) */
+static void cap_queue_or_apply(const struct cap_cfg *nc)
+{
+    cap_save_cfg(nc);
+    pthread_mutex_lock(&t_lock);
+    if (cfg_safe_now()) {
+        cap_cfg = *nc;
+        cap_pend.pending = 0;
+    } else {
+        cap_pend.cfg = *nc;
+        cap_pend.pending = 1;
+    }
+    pthread_mutex_unlock(&t_lock);
+}
+
+/* "cap ON FIXED MARGIN MINPEAK RECOV% WINDOW [MINANG [STARTLAYER [MAXANG]]]" (deg, deg, g, %, ms, deg, layer 1-based, deg; MINANG missing = FIXED, STARTLAYER missing = 1, MAXANG missing = 140 = no limit) | "cap off" */
+static void sgtilt_cap_cmd(const char *c, char *res, size_t len)
+{
+    double v[9];
+    int n;
+    struct cap_cfg nc;
+    if (strncmp(c, "off", 3) == 0) {
+        pthread_mutex_lock(&t_lock);
+        nc = cap_pend.pending ? cap_pend.cfg : cap_cfg;
+        nc.on = 0;
+        pthread_mutex_unlock(&t_lock);
+        cap_queue_or_apply(&nc);
+        return;
+    }
+    n = parse_nums(c, v, 9);
+    if (n == 6)
+        v[6] = v[1];
+    if (n < 8)
+        v[7] = 1;
+    if (n < 9)
+        v[8] = 140;
+    if (n < 6 || n > 9 || !cap_valid(v)) {
+        snprintf(res, len, "error: cap ON(0|1) FIXED(10-120 deg) MARGIN(0-30 deg) MINPEAK(5-2000 g) RECOVERY(5-95 %%) WINDOW(50-2000 ms) [MINANGLE(5 to FIXED deg) [STARTLAYER(1-100000) [MAXANGLE(FIXED to 140 deg)]]]");
+        return;
+    }
+    if (v[0] > 0 && !(t_on && t_installed && tp_ok && h_ok && w_ok)) {
+        snprintf(res, len, "error: Dynamic Tilt Travel needs the tilt move wrapper (unknown app version or disabled)");
+        return;
+    }
+    if (v[0] > 0 && cap_dis) {
+        snprintf(res, len, "error: Dynamic Tilt Travel is disabled (/customer/mod/sgcap_disable)");
+        return;
+    }
+    nc.on = (int)v[0];
+    nc.fixed = v[1];
+    nc.margin = v[2];
+    nc.minpeak = v[3];
+    nc.recov = v[4] / 100.0;
+    nc.window = v[5];
+    nc.minang = v[6];
+    nc.start = (int)v[7];
+    nc.maxang = v[8];
+    cap_queue_or_apply(&nc);
+}
+
+/* "captest DEG" (10-60, printer idle, tilt flat and homed): the next tilt move of the app (xmove 140) is stopped at DEG without any force reading;
+ * the move after it (xmove 0) must bring the tilt back to 0 exactly. "captest off" cancels. */
+static void sgtilt_captest_cmd(const char *c, char *res, size_t len)
+{
+    double v[1], pos = 0;
+    const char *why;
+    if (strncmp(c, "off", 3) == 0) {
+        t_lock_spi();
+        cap_test.on = 0;
+        t_unlock_spi();
+        return;
+    }
+    if (parse_nums(c, v, 1) != 1 || v[0] < 10 || v[0] > 60) {
+        snprintf(res, len, "error: captest DEG (10-60)");
+        return;
+    }
+    if (!t_on || !t_installed) {
+        snprintf(res, len, "error: the tilt move wrapper is not installed");
+        return;
+    }
+    if ((why = xm_why(&pos))) {
+        snprintf(res, len, "error: %s", why);
+        return;
+    }
+    if (pos > 1.0) {
+        snprintf(res, len, "error: the tilt must be flat (0 deg) for the test (now %.1f)", pos);
+        return;
+    }
+    t_lock_spi();
+    cap_test.on = 1;
+    cap_test.deg = v[0];
+    cap_test.until_us = raw_us() + 60000000u;
+    t_unlock_spi();
+    snprintf(res, len, "ok: armed, the next tilt move to 140 (xmove 140) stops at %.1f deg; then xmove 0", v[0]);
+}
+
+static int sgtilt_cap_json(char *buf, size_t len)
+{
+    int n;
+    pthread_mutex_lock(&t_lock);
+    n = snprintf(buf, len, ",\"cap\":{\"cpend\":%d,\"pcfg\":[%g,%g,%g,%g,%g,%g,%d,%d,%g],\"on\":%d,\"dis\":%d,\"cfg\":[%g,%g,%g,%g,%g,%g,%d,%g],\"stop\":%u,\"go\":%u,\"fix\":%u,\"last\":[%d,%.1f,%.1f,%.0f],\"pend\":%d,\"test\":%d,\"tstop\":%.1f,\"nl\":%d}",
+                 cap_pend.pending, cap_pend.cfg.fixed, cap_pend.cfg.margin, cap_pend.cfg.minpeak, cap_pend.cfg.recov * 100.0, cap_pend.cfg.window, cap_pend.cfg.minang,
+                 cap_pend.cfg.on, cap_pend.cfg.start, cap_pend.cfg.maxang, cap_cfg.on, cap_dis, cap_cfg.fixed, cap_cfg.margin, cap_cfg.minpeak, cap_cfg.recov * 100.0, cap_cfg.window, cap_cfg.minang, cap_cfg.start, cap_cfg.maxang, cap_st.n_stop, cap_st.n_go,
+                 cap_st.n_fix, cap_st.layer, cap_st.stop, cap_st.trig, cap_st.peak, cap_fix.pend, cap_test.on, cap_st.stop, sgwait_total_layers());
+    if (n > 0 && n < (int)len) {                /* the history: [layer (1-based), end angle, detection angle (-1 none), peak g, stopped early 0|1] */
+        n--;                                    /* back over the closing brace */
+        n += snprintf(buf + n, len - (size_t)n, ",\"h\":[");
+        for (int i = 0; i < cap_nh && n < (int)len - 60; i++)
+            n += snprintf(buf + n, len - (size_t)n, "%s[%d,%.1f,%.1f,%.0f,%d]", i ? "," : "", cap_hist[i].layer, cap_hist[i].end, cap_hist[i].trig,
+                          cap_hist[i].peak, cap_hist[i].capped);
+        if (n < (int)len - 3)
+            n += snprintf(buf + n, len - (size_t)n, "]}");
+    }
+    pthread_mutex_unlock(&t_lock);
+    return n;
 }
 
 /* "tiltmode 0|1": custom tilt speeds off (stock) / on (the values of the card) */
@@ -2169,6 +2755,54 @@ static void tp_apply_due(void)
 
 /* writer thread, every 0.5 s: switches, hook install (once the app has set up the tilt
  * stepper), the tilt thread (once per process) */
+/* the Dynamic wait reads its settings all through the wait after the retract: they change outside it (the other settings change inside it, cfg_safe_now) */
+static int cfg_safe_nowait(void)
+{
+    uintptr_t P;
+    if (!h_ok || HW(H_PSTATE) != 10)
+        return 1;
+    P = HW(W_PPTR);
+    if (!P || (P & 3))
+        return 0;
+    return HB(P + W_STATE) != 2 && !wstat.active;
+}
+
+/* writer tick: queued Peel Force Moderator / Dynamic Tilt Travel changes and the queued commands (sgweb.c cq_flush) are written when nothing can be reading them */
+static void cfg_apply_due(void)
+{
+    int dlp, cpp, dn = 0;
+    double dv[6];
+    cq_flush();
+    pthread_mutex_lock(&t_lock);
+    dlp = dl_pend.pending;
+    cpp = cap_pend.pending;
+    pthread_mutex_unlock(&t_lock);
+    if ((!dlp && !cpp) || !cfg_safe_now())
+        return;
+    pthread_mutex_lock(&t_lock);
+    if (cap_pend.pending) {
+        cap_cfg = cap_pend.cfg;
+        cap_pend.pending = 0;
+    }
+    if (dl_pend.pending) {
+        memcpy(dv, dl_pend.v, sizeof dv);
+        dn = dl_pend.n;
+        dl_cfg.on = (int)dv[0];
+        dl_cfg.limit = (int)dv[1];
+        dl_cfg.lower = (int)dv[2];
+        dl_cfg.slower = (int)dv[3];
+        dl_cfg.faster = (int)dv[4];
+        if (dn == 6)
+            dl_cfg.start = (int)dv[5];
+        dl_pend.pending = 0;
+    }
+    pthread_mutex_unlock(&t_lock);
+    if (dn) {
+        dl_save();
+        tc_reconcile();
+    }
+}
+
 static void sgtilt_tick(int reload)
 {
     pid_t me = getpid();
@@ -2176,6 +2810,7 @@ static void sgtilt_tick(int reload)
     if (!t_ok)
         return;
     xm_tick();
+    cfg_apply_due();
     if (tp_ok && h_ok && w_ok)
         tp_apply_due();
     if (tp_ok && (HW(H_PSTATE) == 10 || s_active)) {   /* a job: its layer list, refreshed every 2 s */
@@ -2199,7 +2834,11 @@ static void sgtilt_tick(int reload)
     gs_tick();
     if (reload) {
         gs_load();
-        dl_load();
+        if (cfg_safe_now()) {              /* the 10 s re-read of these files writes the live values: only when nothing can be reading them (a change made during a print is queued) */
+            dl_load();
+            cap_load();
+        }
+        cap_dis = access("/customer/mod/sgcap_disable", F_OK) == 0;
         tc_load();
         sl_load_set();
         char path[160], buf[32];
@@ -2279,5 +2918,7 @@ static int sgtilt_json(char *buf, size_t len)
         n += sgtilt_dl_json(buf + n, len - (size_t)n);
     if (n < (int)len && h_ok)
         n += sgtilt_xm_json(buf + n, len - (size_t)n);
+    if (n < (int)len && tp_ok && h_ok)
+        n += sgtilt_cap_json(buf + n, len - (size_t)n);
     return n;
 }

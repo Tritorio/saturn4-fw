@@ -1,0 +1,103 @@
+STRAIN GAUGE BOARD 640 Hz + ROLLING MEAN + MIN/MAX PEAK-HOLD (2026-11-17, branch gauge-40hz; NOT built into an image, NOT uploaded)
+Why (user 2026-11-17): at 40 Hz (24.6 ms chip window, 2-5 readings per peel fall on the small layers) a peak shorter than ~25 ms
+is smoothed inside the chip; a ~19 Hz tone (alias 18.77 Hz at 40.68/s, layers 0-45) beats against the sampling. 640 Hz resolves both.
+Design (agreed): chip 640 Hz (CS1237 config 0x2c); the board returns to chitu the ROLLING MEAN of the last 32 conversions (50 ms window:
+nulls ~20 Hz, noise ~ the 40 Hz native level, chitu's guards keep seeing a clean ~40/s value); the board also keeps min / max / count of the RAW
+conversions since the last latch, read by new request codes (libsgtap, not chitu). No raw-burst command (not needed for peak force).
+
+Files: tools/gauge640/gauge640.S (Thumb-1, 246 bytes, linked at 0x080056aa = an UNREFERENCED stock function of 384 bytes: no bl, no pointer word),
+tools/gauge640/build.sh, tools/patch_gauge_640hz.py STOCK OUT --version A.B.C --date YYYY-MM-DD, tools/gauge640/emu_test.py (Unicorn, .venv).
+Image built for review: build/gauge_fw_640hz/upgrade_cbd_app_lcd_strain_gauge_1.1.0.bin (header 1.1.8 / 2026-11-17, file md5 a5ba71b2...).
+Patch sites (all checked against the stock bytes): ReadSample 0x8004ab8 (read, update(), store the mean), init wrapper 0x8004ad8 (-> newinit: GPIO
+init + WriteConfig(0x2c) + state), UART handler 0x8004602 (cmp r3,#3 / bne -> bl hook1: accept request byte 1 = 3..6), 0x8004666 (bl getter ->
+bl hook2: value), sampler throttle 0x8004af2 (99 -> 0 ms), read 0x800492e (27 clocks, as in build 57).
+RAM: state at 0x20001000 (heap = 0x20000230 + a few hundred bytes, stack top 0x20003000; stock uses RAM only up to ~0x230 + heap).
+Request frame: 01 <code> <crc lo> <crc hi> (CRC over the 2 bytes, same function as the stock request). Reply layout is the stock one
+(01 03 04 <int32 LE> <crc hi> <crc lo>). Codes: 3 = mean (stock command, unchanged), 4 = LATCH (copy min / max / count, reset the live ones)
+and return the latched MIN, 5 = latched MAX, 6 = latched COUNT (conversions since the previous latch; ~16 per 25 ms at 640 Hz; 0 = nothing new;
+min / max sentinels 0x7fffffff / 0x80000000). Always send 4, then 5, then 6. Other codes = the stock error path (resync).
+Emulation (17 checks, ALL PASS): config byte 0x2c written once; rolling mean == Python model over 104 samples incl. +-24-bit extremes; first-sample
+fill; live min / max / count; handler replies for codes 3 / 4 / 5 / 6 byte-exact incl. CRC; latch stable while new samples arrive; bad codes (2, 7)
+rejected; the STOCK image answers code 3 identically and rejects code 4.
+NOT covered by emulation (needs the real board): CS1237 behaviour at 640 Hz (DRDY timing, 27-clock read, noise), ymodem acceptance (header must
+be > 1.1.7: 1.1.8). Fail-safe: if the one-time config times out the chip stays at 10 Hz and the mean-of-32 would be a 3 s window: the latched COUNT
+shows the real conversion rate (expect ~16 per 25 ms).
+Recovery: stock code with a NEWER header: tools/patch_gauge_40hz.py --header-only --version 1.1.9 --date <>= 2026-11-17>, or the 40 Hz file (header > 1.1.8).
+LIBSGTAP SIDE (2026-11-17, source done, built (AA=1 de0971dd... = AA=0 variant also compiles), NOT uploaded, not in an image):
+  sgsys.c gpk_exchange(): in the usleep wrapper at the gauge site GP_RET2 (right after chitu's complete reply, still in chitu's gauge thread) the
+  lib sends 01 04 (latch + min), 01 05 (max) and every 8th time 01 06 (count) with the libc read / write (the tap does not see them), 12 ms
+  timeout per request, replies checked (01 03 04, CRC), then sg_hist_attach_peak() puts min / max / count on the newest reading.
+  Setting <csvdir>/GPEAK "1" = on (DEFAULT OFF: a board without the codes drops the request and delays chitu's next reply; re-read every 10 s),
+  kill switch /customer/mod/sggpeak_disable (start-up), 3 failed exchanges in a row = off until the next power cycle; live.json sys.pk {on, ok, fail,
+  off, n, us}. hist entries grew (mn, mx, cnt: 512 -> 768 KB). Release trace: new columns g_min, g_max, n at the END (empty without peak data);
+  the trace reader waits up to 30 ms for the newest reading's peak values while the peak hold is active. Cost: +3-9 ms in chitu's gauge cycle
+  (3 exchanges of ~1.2 ms wire time + <= 1.6 ms board latency each; the count only every 8th time).
+  Tests: tools/gauge640/pty_test.py (the exact crc_kermit + gpk_req compiled natively, the Unicorn board over a pty: codes 4 / 5 / 6 give
+  min -420000 / max -300000 / count 5, an unknown code gets no reply): PASS.
+NEXT (nothing uploaded yet): 1. copy the board file build/gauge_fw_640hz/... to the printer's /customer/resources (back up the current one), power
+  cycle, check the app log (ymodem 17 blocks + 'ymodem_transmit 0'), self-check, gauge_rate.py (readings/s, mean noise). 2. upload the new lib
+  (back up the old, power cycle), then GPEAK 1 and check sys.pk ok / fail, n ~ 16 per 25 ms. 3. dry run (no print), compare g_min / g_max
+  troughs with g on the same layers.
+
+RESULT OF THE FIRST REAL TEST 2026-11-17 (night): FAILED, recovered.
+ Board file 1.1.8 (md5 a5ba71b2, this patch) + lib c0317235 (GPEAK off) uploaded live, power cycle: ymodem 17 packets + 'ymodem_transmit 0' (the bootloader
+ ACCEPTED the file) but the board then never answered: chitu 'CEB_APP read timeout' once per second from the first poll (391 timeouts in 7 min), live.json
+ without readings, user: self-check 'sensor problem'. The emulation (17 checks) did not predict it: it mocks Read / WriteConfig / the UART transmit.
+ Recovery: board file = 40 Hz + 27-clock code, header 1.1.9 (build/gauge_fw_recover/, md5 50b2c800..., image bytes identical to 1.1.7), uploaded live, power cycle:
+ ymodem ok, sg_calibrate done, sg_check_state = 1, device inspection finish, 40.65 readings/s, missing 0. The failed file is in sglog/live_backup_20261117/ on the printer
+ (upgrade_..._1.1.8_640hz.bin). The board now has header 1.1.9: any next board file needs a header > 1.1.9.
+ Not yet known why the board hung. Suspects: (1) the 'dead' function at 0x080056aa is reached some other way (ADR / computed address / fall-through from the
+ function before it: not checked), (2) CS1237 at 640 Hz: DRDY / 27-clock read timing vs a 1.56 ms period (the Read loop may never see DRDY low, or the throttle 0
+ makes the main loop spin so the UART handler starves), (3) RAM at 0x20001000 (the MCU's RAM size is not known; vector table SP = 0x20003000). Next idea: run the
+ whole image from reset in Unicorn with stubbed peripherals (stock first as a baseline) to see which of (1) / (3) is real; (2) can only be tested on the board:
+ safer first step = 40 Hz code + ONLY the new request codes 4 / 5 / 6 (peak hold needs no 640 Hz), then 640 Hz as a separate one-byte step.
+
+CAUSE FOUND + FIXED 2026-11-17 (night, offline): the 'dead function' at 0x080056aa was HAL_GPIO_Init (real entry 0x080056a8; 7 call sites 'bl 0x80056a8' at 0x800482c, 0x800484e, 0x8004872,
+0x8004da8, 0x8004dec, 0x8004e4c, 0x8004e5e). My dead-code scan only counted functions starting with 'push {..lr}'. Overwriting it killed the GPIO setup (incl. the UART pins): the board
+never started. A strict re-scan (no branch / bl / literal reaching [s-8, e) from outside) finds NO dead region in the whole image, and the 97-byte zero run at 0x0800773c is the initial
+data of the RAM globals (.data init 0x8007738-0x80077a8), not free space. => the code is now APPENDED after the image: linked at 0x080077a8, header size 0x37a8 -> 0x38a0, MD5 recomputed
+(unknown: whether the bootloader accepts a larger image; fallback = a stock / 40 Hz code file with a newer header, prepared: build/gauge_fw_recover/recover_1.3.0.bin md5 3a99cc6e...).
+New test: tools/gauge640/boot_test.py runs a whole image from the reset vector in Unicorn (M-class) with stubbed GPIO / HAL clock calls and shows main -> init wrapper -> newinit ->
+WriteConfig -> sampler / handler loop; the old build would have been caught by it. patch tool: --rate 40 (CS1237 0x1c, mean window 1, throttle 19 = the working 40 Hz timing + only the new
+request codes) and --rate 640. emu_test.py --rate 40|640 (18 / 17 checks PASS), pty_test PASS, boot_test OK for both.
+STAGE 1 (live 2026-11-17): rate40.bin (header 1.2.0, md5 c55b9c81...) installed. Expect: ymodem ok, 40.65 readings/s, then GPEAK 1 -> sys.pk ok, n = 1 per reading (min = max = the reading).
+STAGE 2: rate640.bin (header must be > the running one).
+
+STAGE 1 RESULT 2026-11-17 (live): rate40.bin (header 1.2.0, appended code) ACCEPTED by the bootloader (18 ymodem packets, result 0), self-check / calibrate ok, 40.65 readings/s.
+Peak hold on the REAL board works: sys.pk ok 208 / fail 0 (codes 4 / 5 / 6 answered, n = 3 conversions per cycle). The first try (GPEAK 1, lib c0317235) had failed 3x because of my 12 ms
+timeout: at 40 Hz the board answers a request only after the running conversion (measured 23.9 ms), so the exchange took 47 ms and chitu's rate fell to 13/s (GPEAK 0 restored 40.66/s).
+Lib 7df11ded (diagnosis fields why / t3 / rx, timeout 30 ms, off after 40 failures) is live. => peak hold is only usable with the 640 Hz board (answer latency <= 1.6 ms).
+STAGE 2 (installed, not yet power-cycled): stage2_640_1.3.0.bin (md5 51957baf, header 1.3.0, chip 640 Hz, mean of 32, throttle 0). Fallback if the board stays silent (read timeout every second):
+build/gauge_fw_recover/recover_1.4.0.bin (md5 d625d1da, 40 Hz code, header 1.4.0). GPEAK is 0 now: set 1 only after the 640 Hz rate / noise check.
+
+STAGE 2 RESULT 2026-11-17 (live, file 1.3.0, 640 Hz, mean of 32, NO median): the 640 Hz board RUNS: ymodem ok (18 packets), 73 readings/s (spacing 14 ms = chitu's loop, missing 0 in the
+rate test), core noise stdev 112 counts (1.1 g) at the mean of 32. BUT: (1) the app's calibration FAILED ('sg_calibrate overtime max_cool_time 30000', sg_calibrate_err -2), (2) the stream has GLITCH
+conversions: 108 events in 25 s (~4 per second), each a single bad conversion of any size (full scale ~8.3M -> +-260k in the mean of 32; also ~375k errors -> +-11.7k; the -112152 / -366616 values
+in the app log), each smeared over the 32-sample window (~4 readings at 73/s). Probable cause: a read overlapping the next 1.56 ms conversion (reads start late while the main loop is busy with the
+UART transmit). FIX (offline, in stage 3): median of 3 raw conversions before the rolling mean and the min / max (a single bad conversion of any size never gets through; emulation: isolated
++8.0M / full-scale-negative glitches change the mean by <= 65 counts, min / max stay clean). STAGE 3 installed (not yet power-cycled): stage3_640med_1.4.0.bin md5 6d8e92e4 (header 1.4.0).
+Fallback: build/gauge_fw_recover/recover_1.5.0.bin (md5 2c8caaea, 40 Hz code, header 1.5.0). Note: 2 consecutive bad conversions would pass a median of 3 (not seen in the data: events last ~4 readings = one window).
+
+STAGE 3 RESULT 2026-11-17 (file 1.4.0, 640 Hz, median of 3 + mean of 32): the glitches REMAIN (181 of 1511 readings > 2000 counts off; calibration failed again, 'sg_calibrate overtime').
+Structure of the glitches (live.json means, 30 s): ALL positive, quantised levels (+3000 / 7500 / 11500 / 12000 / 23000 / 100000 / 290000 counts in the mean of 32 = errors of 96k / 240k / 368k / 3.2M / 9.4M in a conversion),
+each constant for one 32-conversion window (3-5 readings) = at least TWO consecutive bad conversions (the median of 3 lets them through).
+LIKELY CAUSE (RE of Read 0x80048b4): the stock read polls DRDY with HAL_Delay(1) (1-2 ms) after the config calls; at 640 Hz (1.56 ms) the read start phase drifts and sometimes lands just before the next
+conversion completes -> the chip updates its output mid-read (bits of two conversions mixed = quantised errors; the phase drifts slowly = several in a row). STAGE 4 (installed, not yet power-cycled):
+readsafe in the appended code = PA6 input (0x8004834), spin on GPIOA IDR bit 6 (DRDY low), then the stock Read: every read starts ~30 us after its own conversion. stage4_640rs_1.5.0.bin md5 27971795,
+header 1.5.0. Fallback: build/gauge_fw_recover/recover_1.6.0.bin (40 Hz code, header 1.6.0). Emulation: emu_test ALL PASS, pty_test PASS, boot_test OK.
+
+STAGE 4 RESULT 2026-11-17 (live, file 1.5.0 = 640 Hz + median of 3 + mean of 32 + readsafe): calibrate done, self-check ok, 0 glitches (0 of 1456 readings > 2000 counts from the median),
+core noise 66 counts (0.66 g) at 71.6 readings/s (53.6/s with GPEAK 1: the 4.2 ms exchange sits in chitu's loop; each request is answered in ~1.5 ms, n ~ 12-13 conversions per reading, crc_bad 0).
+=> CONFIRMED: the stage 3 glitches were the stock read's HAL_Delay(1) DRDY polling drifting against the 1.56 ms conversions; readsafe fixes it.
+DRY RUN 2026-11-17 03:10 (Image_23_test, layers 0-5 traced, no alerts, pk fail 0): reltrace backups/reltrace/20261117_031011_Image_23_test_640pk.csv (columns g_min, g_max, n filled in all 1115 rows;
+reading spacing 19 ms). tools/analysis/peak_vs_mean.py: the raw trough is deeper than the mean trough by only 27-117 g on dips of ~2100-2400 g (1-5 %). Raw noise = spread of g_max - g_min over ~12
+conversions: median 33-38 g (p95 50-70 g) at 10-80 deg, 235 g at 0-10 deg (tilt start). => peak hold sees events well above ~40 g; the peel of small layers (6-45 g) is below the raw noise floor,
+the mean of 32 (0.66 g noise, 50 ms window) is the better signal there. The mean lies OUTSIDE [g_min, g_max] in 45 % of rows: the min / max cover only the last ~12 conversions, the mean the last 32.
+CORRECTION (user 2026-11-17): the dry run HAS resin, only the UV exposure is off. So the trace above is a pure NO-PRINT BASELINE at 640 Hz (resin suction on the bare plate / film), not peel:
+the -2100..-2400 g dips in layers 0-4 are suction. The 1-5 % raw-vs-mean trough difference and the raw noise (33-38 g spread per ~12 conversions) hold for suction dips and for noise; peel itself
+(6-45 g in the pyramid) can only be judged in a real print, as the A/B against this baseline (same angle bins), like the two 40 Hz pyramid traces of 2026-11-16.
+
+TONE / BEAT CHECK 2026-11-17 (user: 'the first 50 layers show no beat'; dry run layers 0-45, 10217 reltrace rows, mean g at 53.5 readings/s with GPEAK 1): CONFIRMED. The beat of the 40 Hz data (alternating readings with a 0.32 s envelope,
+18.77 Hz line of 21-31 g in layers 10-40) is gone. The tone is REAL (18.8 Hz, not an alias: 53.5/s resolves it), and it is still in the mean of 32 but small: 7.3-7.6 g @ 18.8 Hz in layers 30-45 (a clean
+sinusoid, nothing beats against the sampling), plus a 9.4 Hz line (~5-7 g, sub-harmonic). Lines at 2.9-3.4 Hz in layers 2-20 (28 -> 11 g) are the broad suction dip leaking through the crude detrend, not a tone.
+The mean of 32 (50 ms boxcar, null at 20 Hz) cut the tone from ~28 g to ~7 g (expected ~2 g: the board's mean is sampled every 12 conversions, the tone amplitude in the raw conversions is larger).
