@@ -28,6 +28,34 @@ separates and set the rules for Dynamic Tilt Travel for faster print speeds.
 
 ![Force views](docs/screenshots/force_views.png)
 
+### Tilt time saved (calculated)
+
+Tilt movement time only, stock (0–140–0°) against Dynamic Tilt Travel. Layers 1–50 run at 36°/s, the others at 72°/s.
+With Dynamic Tilt Travel the last 20 % of the layers stop at 50° and all the others at 100°.
+
+**1,000 layers**
+
+| Layers | With Dynamic Tilt Travel | Stock | Saved |
+|---|---|---|---|
+| 1–50 | 4 min 38 s | 6 min 29 s | 1 min 51 s |
+| 51–800 | 34 min 43 s | 48 min 37 s | 13 min 53 s |
+| 801–1000 | 4 min 38 s | 12 min 58 s | 8 min 20 s |
+| **Total** | **43 min 59 s** | **68 min 3 s** | **24 min 4 s** |
+
+**10,000 layers**
+
+| Layers | With Dynamic Tilt Travel | Stock | Saved |
+|---|---|---|---|
+| 1–50 | 4 min 38 s | 6 min 29 s | 1 min 51 s |
+| 51–8000 | 6 h 8 min 3 s | 8 h 35 min 17 s | 2 h 27 min 13 s |
+| 8001–10000 | 46 min 18 s | 2 h 9 min 38 s | 1 h 23 min 20 s |
+| **Total** | **6 h 58 min 59 s** | **10 h 51 min 23 s** | **3 h 52 min 24 s** |
+
+The 50° and 100° values were picked after analysing Force views. Lowering the *Minimum angle* (which lets the
+dynamic stop work fully) and lowering the *Maximum angle* will save more time. Minimum angles below 25° have not
+proved reliable, because of film stretch. **Your mileage may vary: test on your own setup.** The figures are angle
+divided by speed; acceleration, waits, exposure and Z moves are not included.
+
 **New themes:** besides the default, the dashboard now has 10 colour themes, each in a light and a dark version: Ocean Breeze, Sunset Bliss, Cherry Blossom, Vintage Hues, Watermelon Sorbet, Ocean Sunset, Vibrant Tones, Warm Autumn Glow, Black & Gold Elegance and Stellar Admin Pro.
 Pick one from the list next to the light / dark button.
 
